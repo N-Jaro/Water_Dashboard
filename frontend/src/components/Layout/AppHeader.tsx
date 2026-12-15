@@ -113,55 +113,61 @@ export default function AppHeader() {
         </div>
       </div>
 
-      {/* Mobile Dropdown Nav */}
+      {/* Mobile Dropdown Nav (Overlay — does not push page down) */}
       {mobileOpen && (
-        <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1 shadow-lg">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={keepSearch(item.to)}
-                end={item.end}
-                onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium ${
-                    isActive
-                      ? "bg-navy-900 text-white"
-                      : "text-slate-700 hover:bg-slate-100"
-                  }`
-                }
-              >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
-          <NavLink
-            to="/field"
+        <>
+          <div
+            className="lg:hidden fixed inset-0 top-16 z-40 bg-slate-900/25 backdrop-blur-[1px]"
             onClick={() => setMobileOpen(false)}
-            className={({ isActive }) =>
-              `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold border-t border-slate-100 mt-1 pt-2.5 ${
-                isActive ? "bg-hydro-600 text-white" : "text-hydro-700 hover:bg-hydro-50"
-              }`
-            }
-          >
-            <Smartphone className="w-4 h-4" />
-            <span>เก็บข้อมูลภาคสนาม (Field App)</span>
-          </NavLink>
-          <NavLink
-            to="/admin"
-            onClick={() => setMobileOpen(false)}
-            className={({ isActive }) =>
-              `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium ${
-                isActive ? "bg-navy-900 text-white" : "text-slate-700 hover:bg-slate-100"
-              }`
-            }
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>จัดการข้อมูล (Admin)</span>
-          </NavLink>
-        </div>
+          />
+          <div className="lg:hidden absolute left-0 right-0 top-16 z-50 border-t border-slate-200 bg-white px-4 py-3 space-y-1 shadow-xl">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={keepSearch(item.to)}
+                  end={item.end}
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                      isActive
+                        ? "bg-navy-900 text-white"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`
+                  }
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+            <NavLink
+              to="/field"
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold border-t border-slate-100 mt-1 pt-2.5 ${
+                  isActive ? "bg-hydro-600 text-white" : "text-hydro-700 hover:bg-hydro-50"
+                }`
+              }
+            >
+              <Smartphone className="w-4 h-4" />
+              <span>เก็บข้อมูลภาคสนาม (Field App)</span>
+            </NavLink>
+            <NavLink
+              to="/admin"
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                  isActive ? "bg-navy-900 text-white" : "text-slate-700 hover:bg-slate-100"
+                }`
+              }
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>จัดการข้อมูล (Admin)</span>
+            </NavLink>
+          </div>
+        </>
       )}
     </header>
   );
