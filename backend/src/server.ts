@@ -11,6 +11,7 @@ import { projectRoutes } from "./routes/projects.js";
 import { tambonRoutes } from "./routes/tambons.js";
 import { exportRoutes } from "./routes/export.js";
 import { adminRoutes } from "./routes/admin.js";
+import { fieldRoutes } from "./routes/field.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -56,6 +57,7 @@ await app.register(projectRoutes);
 await app.register(tambonRoutes);
 await app.register(exportRoutes);
 await app.register(adminRoutes);
+await app.register(fieldRoutes);
 
 await ensureDefaultAdmin();
 

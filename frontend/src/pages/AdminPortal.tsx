@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ShieldCheck,
   Upload,
@@ -15,7 +16,12 @@ import {
   Search,
   X,
   RefreshCw,
+  ClipboardCheck,
+  Users,
+  Smartphone,
 } from "lucide-react";
+import ReviewQueueTab from "../components/Admin/ReviewQueueTab";
+import UserManagementTab from "../components/Admin/UserManagementTab";
 import {
   adminCreateProject,
   adminCreateWaterSource,
@@ -47,7 +53,7 @@ interface AdminPortalProps {
   onDataMutated?: () => void;
 }
 
-type AdminTab = "import" | "water" | "projects" | "quality";
+type AdminTab = "review" | "users" | "import" | "water" | "projects" | "quality";
 
 export default function AdminPortal({
   filterOptions,
@@ -60,7 +66,7 @@ export default function AdminPortal({
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
 
-  const [tab, setTab] = useState<AdminTab>("import");
+  const [tab, setTab] = useState<AdminTab>("review");
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -145,7 +151,7 @@ export default function AdminPortal({
   };
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.role !== "ADMIN") return;
     refreshOverview();
   }, [user]);
 
@@ -315,33 +321,60 @@ export default function AdminPortal({
           </button>
         </div>
 
+        {user.role !== "ADMIN" && (
+          <div className="max-w-[1500px] mx-auto px-4 sm:px-6 pb-5">
+            <div className="rounded-xl bg-hydro-50 border border-hydro-200 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="text-sm text-navy-900">
+                บัญชีของคุณมีสิทธิ์เป็น <strong>เจ้าหน้าที่เก็บข้อมูลประจำตำบล (OFFICER)</strong> — กรุณาใช้งานหน้าเก็บข้อมูลภาคสนาม
+              </div>
+              <Link
+                to="/field"
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-hydro-600 hover:bg-hydro-700 text-white text-xs font-bold"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>ไปที่หน้าเก็บข้อมูลภาคสนาม (/field)</span>
+              </Link>
+            </div>
+          </div>
+        )}
+
         {/* Tabs */}
-        <div className="max-w-[1500px] mx-auto px-4 sm:px-6 flex gap-1 overflow-x-auto">
-          {(
-            [
-              ["import", "นำเข้าไฟล์ Excel (CK)", Upload],
-              ["water", "จัดการแหล่งน้ำ (CRUD)", Droplets],
-              ["projects", "จัดการโครงการ (CRUD)", FolderKanban],
-              ["quality", "ตรวจสอบคุณภาพข้อมูล", AlertTriangle],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`inline-flex items-center gap-2 px-4 py-3 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-                tab === id
-                  ? "border-navy-900 text-navy-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
+        {user.role === "ADMIN" && (
+          <div className="max-w-[1500px] mx-auto px-4 sm:px-6 flex gap-1 overflow-x-auto">
+            {(
+              [
+                ["review", "ตรวจสอบข้อมูลภาคสนาม", ClipboardCheck],
+                ["users", "ผู้ใช้งานและสิทธิ์", Users],
+                ["import", "นำเข้าไฟล์ Excel (CK)", Upload],
+                ["water", "จัดการแหล่งน้ำ", Droplets],
+                ["projects", "จัดการโครงการ", FolderKanban],
+                ["quality", "คุณภาพข้อมูล", AlertTriangle],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`inline-flex items-center gap-2 px-4 py-3 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  tab === id
+                    ? "border-navy-900 text-navy-900"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{label}</span>
+                {id === "review" && (overview?.stats.pendingSubmissionsCount ?? 0) > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
+                    {overview?.stats.pendingSubmissionsCount}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
+      {user.role === "ADMIN" && (
       <main className="max-w-[1500px] mx-auto px-4 sm:px-6 pt-5 space-y-5">
         {toast && (
           <div
@@ -375,6 +408,20 @@ export default function AdminPortal({
             />
           </div>
         )}
+
+        {/* TAB 0: REVIEW QUEUE */}
+        {tab === "review" && (
+          <ReviewQueueTab
+            onNotify={notify}
+            onChanged={() => {
+              refreshOverview();
+              onDataMutated?.();
+            }}
+          />
+        )}
+
+        {/* TAB 0.5: USER MANAGEMENT */}
+        {tab === "users" && <UserManagementTab onNotify={notify} />}
 
         {/* TAB 1: EXCEL UPLOADER */}
         {tab === "import" && (
@@ -884,6 +931,7 @@ export default function AdminPortal({
           </div>
         )}
       </main>
+      )}
 
       {/* Water Source Edit/Create Modal */}
       {editingWs && (

@@ -6,7 +6,9 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import {
+  hashPassword,
   requireAdmin,
+  requireAuth,
   signToken,
   verifyPassword,
 } from "../lib/auth.js";
@@ -14,10 +16,13 @@ import {
   ensureLocationHierarchy,
   ensureVillage,
   isValidThailandCoord,
+  resolveProblemCategoryId,
   resolvePublicImageUrl,
   resolveStrategyId,
   resolveWaterTypeId,
   setPointGeometry,
+  toFloat,
+  toInt,
 } from "../lib/geoHelper.js";
 import { importWorkbook } from "../scripts/importCk.js";
 
@@ -72,7 +77,18 @@ export async function adminRoutes(app: FastifyInstance) {
   // -------------------------------------------------------
   app.post("/api/v1/auth/login", async (req, reply) => {
     const { username, password } = loginSchema.parse(req.body);
-    const user = await prisma.user.findUnique({ where: { username } });
+    const user = await prisma.user.findUnique({
+      where: { username },
+      include: {
+        subdistrict: {
+          select: {
+            id: true,
+            nameTh: true,
+            district: { select: { nameTh: true, province: { select: { nameTh: true } } } },
+          },
+        },
+      },
+    });
     if (!user || !user.isActive || !verifyPassword(password, user.passwordHash)) {
       return reply.status(401).send({
         error: "InvalidCredentials",
@@ -88,12 +104,40 @@ export async function adminRoutes(app: FastifyInstance) {
         username: user.username,
         displayName: user.displayName,
         role: user.role,
+        subdistrictId: user.subdistrictId,
+        subdistrict: user.subdistrict?.nameTh ?? null,
+        district: user.subdistrict?.district.nameTh ?? null,
+        province: user.subdistrict?.district.province.nameTh ?? null,
       },
     };
   });
 
-  app.get("/api/v1/auth/me", { preHandler: [requireAdmin] }, async (req) => {
-    return { user: req.adminUser };
+  app.get("/api/v1/auth/me", { preHandler: [requireAuth] }, async (req) => {
+    const me = await prisma.user.findUnique({
+      where: { id: req.adminUser!.sub },
+      include: {
+        subdistrict: {
+          select: {
+            id: true,
+            nameTh: true,
+            district: { select: { nameTh: true, province: { select: { nameTh: true } } } },
+          },
+        },
+      },
+    });
+    if (!me) return { user: req.adminUser };
+    return {
+      user: {
+        id: me.id,
+        username: me.username,
+        displayName: me.displayName,
+        role: me.role,
+        subdistrictId: me.subdistrictId,
+        subdistrict: me.subdistrict?.nameTh ?? null,
+        district: me.subdistrict?.district.nameTh ?? null,
+        province: me.subdistrict?.district.province.nameTh ?? null,
+      },
+    };
   });
 
   // -------------------------------------------------------
@@ -111,6 +155,7 @@ export async function adminRoutes(app: FastifyInstance) {
         missingPhotoCount,
         failedPhotoCount,
         syncedPhotoCount,
+        pendingSubmissionsCount,
         recentBatches,
       ] = await Promise.all([
         prisma.waterSource.count({ where: { deletedAt: null } }),
@@ -127,6 +172,9 @@ export async function adminRoutes(app: FastifyInstance) {
         }),
         prisma.waterSource.count({
           where: { deletedAt: null, imageSyncStatus: "SYNCED" },
+        }),
+        prisma.fieldSubmission.count({
+          where: { status: "PENDING_REVIEW" },
         }),
         prisma.importBatch.findMany({
           take: 15,
@@ -157,6 +205,7 @@ export async function adminRoutes(app: FastifyInstance) {
           missingPhotoCount,
           failedPhotoCount,
           syncedPhotoCount,
+          pendingSubmissionsCount,
         },
         recentBatches: recentBatches.map((b) => ({
           id: b.id,
@@ -610,6 +659,538 @@ export async function adminRoutes(app: FastifyInstance) {
           fs.unlinkSync(tmpPath);
         }
       }
+    },
+  );
+
+  // -------------------------------------------------------
+  // ADMIN REVIEW QUEUE: Inspect, Approve & Publish, Send Back, Reject
+  // -------------------------------------------------------
+  app.get(
+    "/api/v1/admin/submissions",
+    { preHandler: [requireAdmin] },
+    async (req) => {
+      const q = z
+        .object({
+          status: z.string().trim().optional().default("PENDING_REVIEW"),
+          entityType: z.string().trim().optional().default(""),
+          subdistrictId: z.coerce.number().int().positive().optional(),
+        })
+        .parse(req.query);
+
+      const rows = await prisma.fieldSubmission.findMany({
+        where: {
+          ...(q.status && q.status !== "ALL" ? { status: q.status } : {}),
+          ...(q.entityType ? { entityType: q.entityType } : {}),
+          ...(q.subdistrictId ? { subdistrictId: q.subdistrictId } : {}),
+        },
+        include: {
+          submittedBy: { select: { id: true, username: true, displayName: true } },
+          reviewedBy: { select: { displayName: true } },
+          subdistrict: {
+            select: {
+              id: true,
+              nameTh: true,
+              district: { select: { nameTh: true, province: { select: { nameTh: true } } } },
+            },
+          },
+          reviews: {
+            orderBy: { createdAt: "desc" },
+            include: { reviewer: { select: { displayName: true, role: true } } },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }],
+        take: 150,
+      });
+
+      // Check with PostGIS whether each submission's GPS falls inside its assigned Tambon polygon
+      const gpsCheckMap = new Map<number, boolean | null>();
+      for (const r of rows) {
+        if (r.lat != null && r.lng != null) {
+          const check = await prisma.$queryRaw<Array<{ inside: boolean | null }>>`
+            SELECT CASE
+              WHEN boundary_geom IS NULL THEN NULL
+              ELSE ST_Contains(boundary_geom, ST_SetSRID(ST_MakePoint(${r.lng}, ${r.lat}), 4326))
+            END AS inside
+            FROM subdistricts
+            WHERE id = ${r.subdistrictId}
+          `;
+          gpsCheckMap.set(r.id, check[0]?.inside ?? null);
+        } else {
+          gpsCheckMap.set(r.id, null);
+        }
+      }
+
+      return {
+        total: rows.length,
+        items: rows.map((r) => ({
+          id: r.id,
+          entityType: r.entityType,
+          actionType: r.actionType,
+          targetRecordId: r.targetRecordId,
+          subdistrictId: r.subdistrictId,
+          subdistrict: r.subdistrict.nameTh,
+          district: r.subdistrict.district.nameTh,
+          province: r.subdistrict.district.province.nameTh,
+          status: r.status,
+          payload: r.payloadJson,
+          photoPath: r.photoPath,
+          photoUrl: r.photoPath ? `/media/${r.photoPath}` : "",
+          lat: r.lat,
+          lng: r.lng,
+          gpsInsideTambon: gpsCheckMap.get(r.id) ?? null,
+          reviewNote: r.reviewNote ?? "",
+          submittedBy: r.submittedBy.displayName,
+          submittedByUsername: r.submittedBy.username,
+          reviewedBy: r.reviewedBy?.displayName ?? "",
+          reviewedAt: r.reviewedAt,
+          publishedRecordId: r.publishedRecordId,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+          reviews: r.reviews.map((rev) => ({
+            id: rev.id,
+            action: rev.action,
+            comment: rev.comment ?? "",
+            reviewerName: rev.reviewer.displayName,
+            reviewerRole: rev.reviewer.role,
+            createdAt: rev.createdAt,
+          })),
+        })),
+      };
+    },
+  );
+
+  app.post(
+    "/api/v1/admin/submissions/:id/approve",
+    { preHandler: [requireAdmin] },
+    async (req, reply) => {
+      const id = Number((req.params as { id: string }).id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return reply.status(400).send({ error: "InvalidId" });
+      }
+      const { comment } = z
+        .object({ comment: z.string().trim().optional().default("") })
+        .parse(req.body || {});
+
+      const sub = await prisma.fieldSubmission.findUnique({ where: { id } });
+      if (!sub) return reply.status(404).send({ error: "NotFound" });
+      if (sub.status === "APPROVED") {
+        return reply.status(400).send({ error: "AlreadyApproved", message: "รายการนี้ได้รับการอนุมัติไปแล้ว" });
+      }
+
+      const payload = (sub.payloadJson || {}) as Record<string, unknown>;
+      const validCoord = isValidThailandCoord(sub.lat, sub.lng);
+      const lat = validCoord ? sub.lat : null;
+      const lng = validCoord ? sub.lng : null;
+
+      // Copy uploaded photo from submissions/ to water-sources/ when publishing a water source
+      let promotedPhotoRelPath: string | null = null;
+      if (sub.entityType === "WATER_SOURCE" && sub.photoPath) {
+        const srcFull = path.join(MEDIA_DIR, sub.photoPath);
+        if (fs.existsSync(srcFull)) {
+          const ext = path.extname(srcFull) || ".jpg";
+          const destName = `field-${sub.id}-${Date.now()}${ext}`;
+          const destDir = path.join(MEDIA_DIR, "water-sources");
+          fs.mkdirSync(destDir, { recursive: true });
+          fs.copyFileSync(srcFull, path.join(destDir, destName));
+          promotedPhotoRelPath = `water-sources/${destName}`;
+        }
+      }
+
+      const publishedId = await prisma.$transaction(async (tx) => {
+        let recordId: number;
+
+        if (sub.entityType === "WATER_SOURCE") {
+          const mooNo = toInt(payload.mooNo);
+          const villageName = String(payload.village || "").trim() || null;
+          const village = await ensureVillage(tx, sub.subdistrictId, mooNo, villageName);
+          const waterTypeRaw = String(payload.waterType || payload.type || "").trim();
+          const waterTypeId = await resolveWaterTypeId(tx, waterTypeRaw || null);
+          const widthM = toFloat(payload.width);
+          const lengthM = toFloat(payload.length);
+          const depthM = toFloat(payload.depth);
+          const volumeM3 = toFloat(payload.volume) ?? 0;
+
+          if (sub.actionType === "UPDATE" && sub.targetRecordId) {
+            const updated = await tx.waterSource.update({
+              where: { id: sub.targetRecordId },
+              data: {
+                villageId: village?.id ?? undefined,
+                mooNo: mooNo ?? undefined,
+                villageNameRaw: villageName ?? undefined,
+                waterTypeId,
+                waterTypeRaw: waterTypeRaw || undefined,
+                waterName: String(payload.waterName || payload.name || "ไม่ระบุชื่อแหล่งน้ำ").trim(),
+                widthM,
+                lengthM,
+                depthM,
+                volumeM3,
+                usage: String(payload.usage || "").trim() || null,
+                usageDesc: String(payload.usageDesc || "").trim() || null,
+                problemText: String(payload.problem || "").trim() || null,
+                ...(lat != null && lng != null ? { lat, lng } : {}),
+                ...(promotedPhotoRelPath
+                  ? { localImagePath: promotedPhotoRelPath, imageSyncStatus: "SYNCED" }
+                  : {}),
+                isManuallyEdited: true,
+              },
+            });
+            recordId = updated.id;
+          } else {
+            const created = await tx.waterSource.create({
+              data: {
+                ec5Uuid: `field-${sub.id}-${crypto.randomUUID().slice(0, 8)}`,
+                subdistrictId: sub.subdistrictId,
+                villageId: village?.id ?? null,
+                mooNo,
+                villageNameRaw: villageName,
+                waterTypeId,
+                waterTypeRaw: waterTypeRaw || null,
+                waterName: String(payload.waterName || payload.name || "ไม่ระบุชื่อแหล่งน้ำ").trim(),
+                widthM,
+                lengthM,
+                depthM,
+                volumeM3,
+                usage: String(payload.usage || "").trim() || null,
+                usageDesc: String(payload.usageDesc || "").trim() || null,
+                problemText: String(payload.problem || "").trim() || null,
+                lat,
+                lng,
+                localImagePath: promotedPhotoRelPath,
+                imageSyncStatus: promotedPhotoRelPath ? "SYNCED" : "NONE",
+                sourceOrigin: "FIELD_APP",
+                isManuallyEdited: true,
+              },
+            });
+            recordId = created.id;
+            // Also record a matching water_storage_entries row if volume > 0 so KPI storage total stays in sync!
+            if (volumeM3 > 0) {
+              await tx.waterStorageEntry.create({
+                data: {
+                  waterSourceId: created.id,
+                  ec5Uuid: created.ec5Uuid,
+                  subdistrictId: sub.subdistrictId,
+                  villageId: village?.id ?? null,
+                  waterTypeId,
+                  waterTypeRaw: waterTypeRaw || null,
+                  sourceSheet: "CK004",
+                  waterName: created.waterName,
+                  widthM,
+                  lengthM,
+                  depthM,
+                  storageVolumeM3: volumeM3,
+                  externalRowHash: `field-st-${sub.id}-${Date.now()}`,
+                },
+              });
+            }
+          }
+          if (lat != null && lng != null) {
+            await setPointGeometry(tx, "water_sources", recordId, lat, lng);
+          }
+        } else if (sub.entityType === "WATER_PROBLEM") {
+          const mooNo = toInt(payload.mooNo);
+          const villageName = String(payload.village || "").trim() || null;
+          const village = await ensureVillage(tx, sub.subdistrictId, mooNo, villageName);
+          const catRaw = String(payload.category || "น้ำเพื่อการผลิต").trim();
+          const catId = await resolveProblemCategoryId(tx, catRaw);
+
+          if (sub.actionType === "UPDATE" && sub.targetRecordId) {
+            const updated = await tx.waterProblem.update({
+              where: { id: sub.targetRecordId },
+              data: {
+                villageId: village?.id ?? undefined,
+                mooNo: mooNo ?? undefined,
+                villageNameRaw: villageName ?? undefined,
+                problemCategoryId: catId,
+                problemCategoryRaw: catRaw,
+                problemAreaDesc: String(payload.desc || "").trim() || null,
+                affectedHouseholds: toInt(payload.affectedHouseholds),
+                affectedAreaRai: toFloat(payload.affectedAreaRai),
+                occurrencePeriod: String(payload.occurrencePeriod || "").trim() || null,
+                ...(lat != null && lng != null ? { lat, lng } : {}),
+              },
+            });
+            recordId = updated.id;
+          } else {
+            const created = await tx.waterProblem.create({
+              data: {
+                subdistrictId: sub.subdistrictId,
+                villageId: village?.id ?? null,
+                mooNo,
+                villageNameRaw: villageName,
+                problemCategoryId: catId,
+                problemCategoryRaw: catRaw,
+                problemAreaDesc: String(payload.desc || "").trim() || null,
+                affectedHouseholds: toInt(payload.affectedHouseholds),
+                affectedAreaRai: toFloat(payload.affectedAreaRai),
+                occurrencePeriod: String(payload.occurrencePeriod || "").trim() || null,
+                lat,
+                lng,
+                externalRowHash: `field-wp-${sub.id}-${Date.now()}`,
+              },
+            });
+            recordId = created.id;
+          }
+          if (lat != null && lng != null) {
+            await setPointGeometry(tx, "water_problems", recordId, lat, lng);
+          }
+        } else {
+          // PROJECT
+          const strategyRaw = String(payload.strategy || "").trim();
+          const strategyId = await resolveStrategyId(tx, strategyRaw || null);
+          const dataObj = {
+            strategyId,
+            strategyRaw: strategyRaw || null,
+            projectName: String(payload.projectName || "ไม่ระบุชื่อโครงการ").trim(),
+            projectDetail: String(payload.projectDetail || "").trim() || null,
+            budgetYear: toInt(payload.budgetYear),
+            budgetAmount: toFloat(payload.budgetAmount) ?? 0,
+            expectedBenefit: String(payload.expectedBenefit || "").trim() || null,
+            responsibleAgency: String(payload.responsibleAgency || "").trim() || null,
+            supportingAgency: String(payload.supportingAgency || "").trim() || null,
+            villageNo: String(payload.villageNo || "").trim() || null,
+            villageNameRaw: String(payload.villageName || "").trim() || null,
+            waterSourceName: String(payload.waterSourceName || "").trim() || null,
+            ...(lat != null && lng != null ? { lat, lng } : {}),
+          };
+
+          if (sub.actionType === "UPDATE" && sub.targetRecordId) {
+            const updated = await tx.project.update({
+              where: { id: sub.targetRecordId },
+              data: dataObj,
+            });
+            recordId = updated.id;
+          } else {
+            const created = await tx.project.create({
+              data: {
+                ...dataObj,
+                subdistrictId: sub.subdistrictId,
+                externalRowHash: `field-pr-${sub.id}-${Date.now()}`,
+              },
+            });
+            recordId = created.id;
+          }
+          if (lat != null && lng != null) {
+            await setPointGeometry(tx, "projects", recordId, lat, lng);
+          }
+        }
+
+        await tx.fieldSubmission.update({
+          where: { id: sub.id },
+          data: {
+            status: "APPROVED",
+            reviewNote: comment || null,
+            reviewedById: req.adminUser!.sub,
+            reviewedAt: new Date(),
+            publishedRecordId: recordId,
+          },
+        });
+
+        await tx.submissionReview.create({
+          data: {
+            submissionId: sub.id,
+            reviewerId: req.adminUser!.sub,
+            action: "APPROVED",
+            comment: comment || "อนุมัติและเผยแพร่ขึ้นระบบเรียบร้อยแล้ว",
+          },
+        });
+
+        return recordId;
+      });
+
+      return {
+        id: sub.id,
+        publishedRecordId: publishedId,
+        message: "อนุมัติและเผยแพร่ข้อมูลขึ้นแดชบอร์ดเรียบร้อยแล้ว",
+      };
+    },
+  );
+
+  app.post(
+    "/api/v1/admin/submissions/:id/revise",
+    { preHandler: [requireAdmin] },
+    async (req, reply) => {
+      const id = Number((req.params as { id: string }).id);
+      if (!Number.isInteger(id) || id <= 0) return reply.status(400).send({ error: "InvalidId" });
+      const { comment } = z
+        .object({ comment: z.string().trim().min(1, "กรุณาระบุสิ่งที่ต้องการให้เจ้าหน้าที่แก้ไข") })
+        .parse(req.body);
+
+      await prisma.fieldSubmission.update({
+        where: { id },
+        data: {
+          status: "NEEDS_REVISION",
+          reviewNote: comment,
+          reviewedById: req.adminUser!.sub,
+          reviewedAt: new Date(),
+          reviews: {
+            create: {
+              reviewerId: req.adminUser!.sub,
+              action: "NEEDS_REVISION",
+              comment,
+            },
+          },
+        },
+      });
+      return { id, status: "NEEDS_REVISION", message: "ส่งกลับให้เจ้าหน้าที่แก้ไขเรียบร้อยแล้ว" };
+    },
+  );
+
+  app.post(
+    "/api/v1/admin/submissions/:id/reject",
+    { preHandler: [requireAdmin] },
+    async (req, reply) => {
+      const id = Number((req.params as { id: string }).id);
+      if (!Number.isInteger(id) || id <= 0) return reply.status(400).send({ error: "InvalidId" });
+      const { comment } = z
+        .object({ comment: z.string().trim().optional().default("ข้อมูลซ้ำหรือไม่ถูกต้อง") })
+        .parse(req.body || {});
+
+      await prisma.fieldSubmission.update({
+        where: { id },
+        data: {
+          status: "REJECTED",
+          reviewNote: comment,
+          reviewedById: req.adminUser!.sub,
+          reviewedAt: new Date(),
+          reviews: {
+            create: {
+              reviewerId: req.adminUser!.sub,
+              action: "REJECTED",
+              comment,
+            },
+          },
+        },
+      });
+      return { id, status: "REJECTED", message: "ปฏิเสธรายการเรียบร้อยแล้ว" };
+    },
+  );
+
+  // -------------------------------------------------------
+  // ADMIN USER & ROLE MANAGEMENT (OFFICER / ADMIN)
+  // -------------------------------------------------------
+  app.get(
+    "/api/v1/admin/users",
+    { preHandler: [requireAdmin] },
+    async () => {
+      const users = await prisma.user.findMany({
+        include: {
+          subdistrict: {
+            select: {
+              id: true,
+              nameTh: true,
+              district: { select: { nameTh: true, province: { select: { nameTh: true } } } },
+            },
+          },
+          _count: { select: { submissions: true } },
+        },
+        orderBy: [{ role: "asc" }, { id: "asc" }],
+      });
+
+      return {
+        items: users.map((u) => ({
+          id: u.id,
+          username: u.username,
+          displayName: u.displayName,
+          role: u.role,
+          isActive: u.isActive,
+          subdistrictId: u.subdistrictId,
+          subdistrict: u.subdistrict?.nameTh ?? null,
+          district: u.subdistrict?.district.nameTh ?? null,
+          province: u.subdistrict?.district.province.nameTh ?? null,
+          submissionCount: u._count.submissions,
+          createdAt: u.createdAt,
+        })),
+      };
+    },
+  );
+
+  app.post(
+    "/api/v1/admin/users",
+    { preHandler: [requireAdmin] },
+    async (req, reply) => {
+      const body = z
+        .object({
+          username: z.string().trim().min(3),
+          displayName: z.string().trim().min(1),
+          password: z.string().min(4),
+          role: z.enum(["ADMIN", "OFFICER"]).default("OFFICER"),
+          subdistrictId: z.coerce.number().int().positive().nullable().optional(),
+        })
+        .parse(req.body);
+
+      if (body.role === "OFFICER" && !body.subdistrictId) {
+        return reply.status(400).send({
+          error: "MissingTambon",
+          message: "กรุณากำหนดตำบลรับผิดชอบสำหรับเจ้าหน้าที่เก็บข้อมูล",
+        });
+      }
+
+      const exists = await prisma.user.findUnique({ where: { username: body.username } });
+      if (exists) {
+        return reply.status(409).send({
+          error: "DuplicateUsername",
+          message: `ชื่อผู้ใช้ "${body.username}" มีอยู่ในระบบแล้ว`,
+        });
+      }
+
+      const created = await prisma.user.create({
+        data: {
+          username: body.username,
+          displayName: body.displayName,
+          role: body.role,
+          subdistrictId: body.role === "OFFICER" ? body.subdistrictId ?? null : null,
+          passwordHash: hashPassword(body.password),
+          isActive: true,
+        },
+      });
+      return reply.status(201).send({ id: created.id, message: "สร้างบัญชีผู้ใช้งานเรียบร้อยแล้ว" });
+    },
+  );
+
+  app.patch(
+    "/api/v1/admin/users/:id",
+    { preHandler: [requireAdmin] },
+    async (req, reply) => {
+      const id = Number((req.params as { id: string }).id);
+      if (!Number.isInteger(id) || id <= 0) return reply.status(400).send({ error: "InvalidId" });
+      const body = z
+        .object({
+          displayName: z.string().trim().min(1).optional(),
+          role: z.enum(["ADMIN", "OFFICER"]).optional(),
+          subdistrictId: z.coerce.number().int().positive().nullable().optional(),
+          isActive: z.boolean().optional(),
+          password: z.string().min(4).optional(),
+        })
+        .parse(req.body);
+
+      await prisma.user.update({
+        where: { id },
+        data: {
+          ...(body.displayName !== undefined ? { displayName: body.displayName } : {}),
+          ...(body.role !== undefined ? { role: body.role } : {}),
+          ...(body.subdistrictId !== undefined ? { subdistrictId: body.subdistrictId } : {}),
+          ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+          ...(body.password ? { passwordHash: hashPassword(body.password) } : {}),
+        },
+      });
+      return { id, message: "อัปเดตข้อมูลผู้ใช้งานเรียบร้อยแล้ว" };
+    },
+  );
+
+  app.delete(
+    "/api/v1/admin/users/:id",
+    { preHandler: [requireAdmin] },
+    async (req, reply) => {
+      const id = Number((req.params as { id: string }).id);
+      if (!Number.isInteger(id) || id <= 0) return reply.status(400).send({ error: "InvalidId" });
+      if (id === req.adminUser!.sub) {
+        return reply.status(400).send({ error: "SelfDelete", message: "ไม่สามารถลบบัญชีของตัวเองได้" });
+      }
+      await prisma.user.update({
+        where: { id },
+        data: { isActive: false },
+      });
+      return { id, message: "ปิดการใช้งานบัญชีผู้ใช้งานเรียบร้อยแล้ว" };
     },
   );
 }

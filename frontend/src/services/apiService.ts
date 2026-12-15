@@ -236,6 +236,10 @@ export interface AdminUser {
   username: string;
   displayName: string;
   role: string;
+  subdistrictId?: number | null;
+  subdistrict?: string | null;
+  district?: string | null;
+  province?: string | null;
 }
 
 export interface AdminOverviewResponse {
@@ -247,6 +251,7 @@ export interface AdminOverviewResponse {
     missingPhotoCount: number;
     failedPhotoCount: number;
     syncedPhotoCount: number;
+    pendingSubmissionsCount?: number;
   };
   recentBatches: Array<{
     id: number;
@@ -695,5 +700,280 @@ export async function adminImportCkWorkbook(
     method: "POST",
     auth: true,
     body: fd,
+  });
+}
+
+// ---------- Field Collection & Review Workflow APIs ----------
+
+export interface FieldSubmissionItem {
+  id: number;
+  entityType: "WATER_SOURCE" | "WATER_PROBLEM" | "PROJECT";
+  actionType: "CREATE" | "UPDATE";
+  targetRecordId: number | null;
+  subdistrictId: number;
+  subdistrict: string;
+  district: string;
+  province: string;
+  status: "PENDING_REVIEW" | "NEEDS_REVISION" | "APPROVED" | "REJECTED";
+  payload: Record<string, any>;
+  photoPath: string | null;
+  photoUrl: string;
+  lat: number | null;
+  lng: number | null;
+  gpsInsideTambon?: boolean | null;
+  reviewNote: string;
+  submittedBy: string;
+  submittedByUsername?: string;
+  reviewedBy: string;
+  reviewedAt: string | null;
+  publishedRecordId: number | null;
+  createdAt: string;
+  updatedAt: string;
+  reviews: Array<{
+    id: number;
+    action: string;
+    comment: string;
+    reviewerName: string;
+    reviewerRole: string;
+    createdAt: string;
+  }>;
+}
+
+export interface FieldContextResponse {
+  user: AdminUser;
+  tambon: {
+    id: number;
+    subdistrict: string;
+    district: string;
+    province: string;
+  };
+  boundary: GeoJSON.FeatureCollection | null;
+  villages: Array<{ id: number; mooNo: number; nameTh: string }>;
+  waterTypes: string[];
+  problemCategories: string[];
+  strategies: string[];
+  counts: Record<string, number>;
+}
+
+export interface FieldPublishedResponse {
+  waterSources: Array<{
+    id: number;
+    name: string;
+    type: string;
+    mooNo: number | null;
+    village: string;
+    width: number;
+    length: number;
+    depth: number;
+    volume: number;
+    usage: string;
+    usageDesc: string;
+    problem: string;
+    lat: number | null;
+    lng: number | null;
+    image: string;
+  }>;
+  waterProblems: Array<{
+    id: number;
+    category: string;
+    desc: string;
+    mooNo: number | null;
+    village: string;
+    affectedHouseholds: number;
+    affectedAreaRai: number;
+    occurrencePeriod: string;
+    lat: number | null;
+    lng: number | null;
+  }>;
+  projects: Array<{
+    id: number;
+    projectName: string;
+    projectDetail: string;
+    strategy: string;
+    budgetYear: number;
+    budgetAmount: number;
+    expectedBenefit: string;
+    responsibleAgency: string;
+    supportingAgency: string;
+    villageNo: string;
+    villageName: string;
+    waterSourceName: string;
+    lat: number | null;
+    lng: number | null;
+  }>;
+}
+
+export interface ManagedUserItem {
+  id: number;
+  username: string;
+  displayName: string;
+  role: "ADMIN" | "OFFICER";
+  isActive: boolean;
+  subdistrictId: number | null;
+  subdistrict: string | null;
+  district: string | null;
+  province: string | null;
+  submissionCount: number;
+  createdAt: string;
+}
+
+export async function fetchFieldContext(
+  subdistrictId?: number,
+): Promise<FieldContextResponse> {
+  const qs = buildQuery({ subdistrictId });
+  return fetchJson(`/field/context${qs}`, { auth: true });
+}
+
+export async function uploadFieldPhoto(
+  file: File,
+): Promise<{ photoPath: string; photoUrl: string }> {
+  const fd = new FormData();
+  fd.append("file", file);
+  return fetchJson("/field/photos", {
+    method: "POST",
+    auth: true,
+    body: fd,
+  });
+}
+
+export async function fetchFieldSubmissions(params?: {
+  status?: string;
+  subdistrictId?: number;
+}): Promise<{ total: number; items: FieldSubmissionItem[] }> {
+  const qs = buildQuery(params || {});
+  return fetchJson(`/field/submissions${qs}`, { auth: true });
+}
+
+export async function createFieldSubmission(payload: {
+  entityType: "WATER_SOURCE" | "WATER_PROBLEM" | "PROJECT";
+  actionType: "CREATE" | "UPDATE";
+  targetRecordId?: number | null;
+  subdistrictId?: number;
+  photoPath?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  payload: Record<string, unknown>;
+}): Promise<{ id: number; status: string; message: string }> {
+  return fetchJson("/field/submissions", {
+    method: "POST",
+    auth: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateFieldSubmission(
+  id: number,
+  payload: {
+    photoPath?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    payload: Record<string, unknown>;
+    note?: string;
+  },
+): Promise<{ id: number; status: string; message: string }> {
+  return fetchJson(`/field/submissions/${id}`, {
+    method: "PATCH",
+    auth: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchFieldPublished(
+  subdistrictId?: number,
+): Promise<FieldPublishedResponse> {
+  const qs = buildQuery({ subdistrictId });
+  return fetchJson(`/field/published${qs}`, { auth: true });
+}
+
+export async function fetchAdminSubmissions(params?: {
+  status?: string;
+  entityType?: string;
+  subdistrictId?: number;
+}): Promise<{ total: number; items: FieldSubmissionItem[] }> {
+  const qs = buildQuery(params || {});
+  return fetchJson(`/admin/submissions${qs}`, { auth: true });
+}
+
+export async function adminApproveSubmission(
+  id: number,
+  comment?: string,
+): Promise<{ id: number; publishedRecordId: number; message: string }> {
+  return fetchJson(`/admin/submissions/${id}/approve`, {
+    method: "POST",
+    auth: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ comment: comment || "" }),
+  });
+}
+
+export async function adminReviseSubmission(
+  id: number,
+  comment: string,
+): Promise<{ id: number; status: string; message: string }> {
+  return fetchJson(`/admin/submissions/${id}/revise`, {
+    method: "POST",
+    auth: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ comment }),
+  });
+}
+
+export async function adminRejectSubmission(
+  id: number,
+  comment?: string,
+): Promise<{ id: number; status: string; message: string }> {
+  return fetchJson(`/admin/submissions/${id}/reject`, {
+    method: "POST",
+    auth: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ comment: comment || "" }),
+  });
+}
+
+export async function fetchAdminUsers(): Promise<{ items: ManagedUserItem[] }> {
+  return fetchJson("/admin/users", { auth: true });
+}
+
+export async function adminCreateUser(payload: {
+  username: string;
+  displayName: string;
+  password: string;
+  role: "ADMIN" | "OFFICER";
+  subdistrictId?: number | null;
+}): Promise<{ id: number; message: string }> {
+  return fetchJson("/admin/users", {
+    method: "POST",
+    auth: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminUpdateUser(
+  id: number,
+  payload: {
+    displayName?: string;
+    role?: "ADMIN" | "OFFICER";
+    subdistrictId?: number | null;
+    isActive?: boolean;
+    password?: string;
+  },
+): Promise<{ id: number; message: string }> {
+  return fetchJson(`/admin/users/${id}`, {
+    method: "PATCH",
+    auth: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminDeactivateUser(
+  id: number,
+): Promise<{ id: number; message: string }> {
+  return fetchJson(`/admin/users/${id}`, {
+    method: "DELETE",
+    auth: true,
   });
 }

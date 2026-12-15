@@ -97,3 +97,20 @@ All notable architecture decisions, infrastructure changes, and milestones for t
 - **Admin Portal (`/admin`) & Staff Authentication:**
   - เพิ่มตาราง `users` (`20261216000000_add_users`), ระบบยืนยันตัวตน HMAC-SHA256 JWT (`/api/v1/auth/login`), และสร้างบัญชีผู้ดูแลเริ่มต้นจาก `.env` (`ADMIN_USERNAME` / `ADMIN_PASSWORD`)
   - พัฒนาเครื่องมือจัดการข้อมูลครบวงจรผ่านเว็บ: **นำเข้าไฟล์ Excel CK แบบ Dry-Run / Commit**, **CRUD แหล่งน้ำและโครงการพร้อมอัปโหลดภาพถ่ายเก็บในเซิร์ฟเวอร์**, **ประวัติการนำเข้า (`import_batches`)**, และ **หน้าตรวจสอบคุณภาพข้อมูล (Data Quality Monitor)** สำหรับแก้รายการที่ขาด GPS หรือลิงก์รูปภาพผิดพลาด
+
+
+---
+
+## [2026-12-16] — v2.2 Mobile-First Field Data Collection, RBAC & Admin Review Workflow
+
+### Completed / ดำเนินการแล้ว
+- **Role-Based Access Control (`ADMIN` / `OFFICER`) & Staging Schema:**
+  - เพิ่มคอลัมน์ `users.subdistrict_id` และตาราง `field_submissions` + `submission_reviews` (`20261216010000_field_collection_rbac`)
+  - บังคับสิทธิ์ระดับ Backend (`auth.ts`, `field.ts`): เจ้าหน้าที่เก็บข้อมูล (`OFFICER`) เข้าถึงและส่งข้อมูลได้เฉพาะตำบลที่รับผิดชอบเท่านั้น และไม่สามารถเรียกใช้ `/api/v1/admin/*` ได้ (`403 Forbidden`)
+- **Mobile-First Field App (`/field`, `FieldPortal.tsx`):**
+  - รองรับการส่งข้อมูลทั้ง **แหล่งน้ำ (`WATER_SOURCE`)**, **จุดปัญหาด้านน้ำ (`WATER_PROBLEM`)**, และ **โครงการ (`PROJECT`)** ทั้งการเพิ่มใหม่ (`CREATE`) และแจ้งแก้ไขข้อมูลเดิมในตำบล (`UPDATE`)
+  - ลดภาระเจ้าหน้าที่: ล็อกจังหวัด/อำเภอ/ตำบลอัตโนมัติ, แสดงปุ่มหมู่บ้านในตำบล (`หมู่ 1..N`), ถ่ายภาพจากกล้องมือถือพร้อมย่อขนาดภาพอัตโนมัติ (`imageCompress.ts`), จับพิกัด GPS + ปักหมุดบนแผนที่ขอบเขตตำบล (`GpsPinPicker.tsx`), คำนวณปริมาตร ก×ย×ล อัตโนมัติ, และบันทึกร่างอัตโนมัติในเครื่อง (`localStorage`)
+  - แถบแจ้งเตือนรายการที่แอดมินส่งกลับให้แก้ไข (`NEEDS_REVISION`) พร้อมหมายเหตุและปุ่มแก้ไขส่งใหม่ในคลิกเดียว
+- **Admin Review Queue & User Management (`/admin`):**
+  - แท็บ **ตรวจสอบข้อมูลภาคสนาม (`ReviewQueueTab.tsx`)**: ตรวจภาพถ่าย ข้อมูล และตรวจสอบพิกัดด้วย PostGIS `ST_Contains` ว่าอยู่ในเขตตำบลหรือไม่ พร้อมปุ่ม **อนุมัติและเผยแพร่**, **ส่งกลับแก้ไข** (พร้อมตัวเลือกเหตุผลด่วน), และ **ไม่อนุมัติ**
+  - แท็บ **ผู้ใช้งานและสิทธิ์ (`UserManagementTab.tsx`)**: สร้าง/ปิดใช้งานบัญชีเจ้าหน้าที่, กำหนดตำบลรับผิดชอบ, และรีเซ็ตรหัสผ่าน

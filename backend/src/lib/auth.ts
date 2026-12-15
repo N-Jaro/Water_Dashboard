@@ -4,13 +4,14 @@ import { prisma } from "./prisma.js";
 
 const JWT_SECRET =
   process.env.JWT_SECRET || "water_dashboard_jwt_secret_change_me";
-const TOKEN_TTL_SECONDS = 12 * 60 * 60; // 12 hours
+const TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days (low friction for mobile field officers)
 
 export interface AuthPayload {
   sub: number;
   username: string;
   displayName: string;
-  role: string;
+  role: string; // "ADMIN" | "OFFICER"
+  subdistrictId: number | null;
   iat: number;
   exp: number;
 }
@@ -55,6 +56,7 @@ export function signToken(user: {
   username: string;
   displayName: string;
   role: string;
+  subdistrictId?: number | null;
 }): string {
   const now = Math.floor(Date.now() / 1000);
   const header = base64UrlEncode(JSON.stringify({ alg: "HS256", typ: "JWT" }));
@@ -63,6 +65,7 @@ export function signToken(user: {
     username: user.username,
     displayName: user.displayName,
     role: user.role,
+    subdistrictId: user.subdistrictId ?? null,
     iat: now,
     exp: now + TOKEN_TTL_SECONDS,
   };
@@ -104,14 +107,14 @@ export function verifyToken(token: string): AuthPayload | null {
   }
 }
 
-export async function requireAdmin(
+export async function requireAuth(
   req: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
   const authHeader = req.headers.authorization || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   if (!token) {
-    reply.status(401).send({ error: "Unauthorized", message: "กรุณาเข้าสู่ระบบผู้ดูแล" });
+    reply.status(401).send({ error: "Unauthorized", message: "กรุณาเข้าสู่ระบบก่อนใช้งาน" });
     return;
   }
   const payload = verifyToken(token);
@@ -119,7 +122,36 @@ export async function requireAdmin(
     reply.status(401).send({ error: "InvalidToken", message: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่" });
     return;
   }
-  req.adminUser = payload;
+  // Verify user is still active in DB and refresh role/subdistrictId so revocation takes effect immediately
+  const dbUser = await prisma.user.findUnique({
+    where: { id: payload.sub },
+    select: { id: true, username: true, displayName: true, role: true, subdistrictId: true, isActive: true },
+  });
+  if (!dbUser || !dbUser.isActive) {
+    reply.status(401).send({ error: "AccountDisabled", message: "บัญชีผู้ใช้นี้ถูกปิดการใช้งานแล้ว" });
+    return;
+  }
+  req.adminUser = {
+    ...payload,
+    displayName: dbUser.displayName,
+    role: dbUser.role,
+    subdistrictId: dbUser.subdistrictId,
+  };
+}
+
+export async function requireAdmin(
+  req: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  await requireAuth(req, reply);
+  if (reply.sent) return;
+  if (req.adminUser?.role !== "ADMIN") {
+    reply.status(403).send({
+      error: "Forbidden",
+      message: "สิทธิ์ไม่เพียงพอ — เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น",
+    });
+    return;
+  }
 }
 
 export async function ensureDefaultAdmin(): Promise<void> {

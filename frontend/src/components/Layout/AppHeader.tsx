@@ -6,6 +6,7 @@ import {
   FolderKanban,
   FileSpreadsheet,
   ShieldCheck,
+  Smartphone,
   Menu,
   X,
 } from "lucide-react";
@@ -74,11 +75,25 @@ export default function AppHeader() {
         {/* Right Actions */}
         <div className="flex items-center gap-2">
           <NavLink
+            to="/field"
+            className={({ isActive }) =>
+              `hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                isActive
+                  ? "bg-hydro-600 text-white border-hydro-600"
+                  : "bg-hydro-50 text-hydro-700 border-hydro-200 hover:bg-hydro-600 hover:text-white"
+              }`
+            }
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>เก็บข้อมูลภาคสนาม</span>
+          </NavLink>
+
+          <NavLink
             to="/admin"
             className={({ isActive }) =>
               `hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
                 isActive
-                  ? "bg-hydro-600 text-white border-hydro-600"
+                  ? "bg-navy-900 text-white border-navy-900"
                   : "bg-slate-50 text-slate-700 border-slate-200 hover:border-navy-900 hover:text-navy-900"
               }`
             }
@@ -123,11 +138,23 @@ export default function AppHeader() {
             );
           })}
           <NavLink
+            to="/field"
+            onClick={() => setMobileOpen(false)}
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold border-t border-slate-100 mt-1 pt-2.5 ${
+                isActive ? "bg-hydro-600 text-white" : "text-hydro-700 hover:bg-hydro-50"
+              }`
+            }
+          >
+            <Smartphone className="w-4 h-4" />
+            <span>เก็บข้อมูลภาคสนาม (Field App)</span>
+          </NavLink>
+          <NavLink
             to="/admin"
             onClick={() => setMobileOpen(false)}
             className={({ isActive }) =>
-              `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium border-t border-slate-100 mt-1 pt-2.5 ${
-                isActive ? "bg-hydro-600 text-white" : "text-slate-700 hover:bg-slate-100"
+              `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                isActive ? "bg-navy-900 text-white" : "text-slate-700 hover:bg-slate-100"
               }`
             }
           >
