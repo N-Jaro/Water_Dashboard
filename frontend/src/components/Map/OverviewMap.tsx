@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type * as GeoJSON from "geojson";
 import { Link } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Maximize2, Satellite, Map as MapIcon } from "lucide-react";
+import { Maximize2, Satellite, Map as MapIcon, ZoomOut } from "lucide-react";
 import type { WaterSource } from "../../types/Water";
 import type { SelectedFilter } from "../../types/Filter";
 import { fetchBoundariesGeoJson } from "../../services/apiService";
 import { getBasemapStyle, type BasemapMode } from "./basemaps";
-import { WATER_TYPE_COLORS } from "../../lib/format";
+import { buildTambonClusters, type TambonClusterInfo } from "./tambonClusters";
+import { getWaterTypeColor, getWaterTypeShortLabel } from "../../lib/format";
 
 interface OverviewMapProps {
   data: WaterSource[];
@@ -17,41 +18,19 @@ interface OverviewMapProps {
   onSelectWater: (water: WaterSource) => void;
 }
 
-const SOURCE_ID = "overview-water-sources";
-const CLUSTER_LAYER = "overview-clusters";
-const CLUSTER_COUNT_LAYER = "overview-cluster-count";
+const CLUSTER_ZOOM_THRESHOLD = 11.2;
+
+const TAMBON_CLUSTER_SRC = "overview-tambon-clusters";
+const TAMBON_CLUSTER_CIRCLE = "overview-tambon-circle";
+const TAMBON_CLUSTER_COUNT = "overview-tambon-count";
+const TAMBON_CLUSTER_NAME = "overview-tambon-name";
+
+const POINTS_SRC = "overview-water-points";
 const POINT_LAYER = "overview-points";
+
 const BOUNDARY_SOURCE = "overview-boundaries";
 const BOUNDARY_FILL = "overview-boundary-fill";
 const BOUNDARY_LINE = "overview-boundary-line";
-
-function buildGeoJson(data: WaterSource[]): GeoJSON.FeatureCollection {
-  return {
-    type: "FeatureCollection",
-    features: data
-      .filter(
-        (d) =>
-          d.lat != null &&
-          d.lng != null &&
-          !Number.isNaN(Number(d.lat)) &&
-          !Number.isNaN(Number(d.lng)),
-      )
-      .map((d, idx) => ({
-        type: "Feature",
-        geometry: {
-          type: "Point",
-          coordinates: [Number(d.lng), Number(d.lat)],
-        },
-        properties: {
-          idx,
-          id: d.id ?? idx,
-          name: d.name || "",
-          type: d.type || "",
-          color: WATER_TYPE_COLORS[d.type] || "#0284C7",
-        },
-      })),
-  };
-}
 
 export default function OverviewMap({
   data,
@@ -63,11 +42,45 @@ export default function OverviewMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const styleReadyRef = useRef(false);
   const dataRef = useRef<WaterSource[]>([]);
+  const clustersRef = useRef<TambonClusterInfo[]>([]);
+  const clusterGeoJsonRef = useRef<GeoJSON.FeatureCollection>({ type: "FeatureCollection", features: [] });
+  const pointsGeoJsonRef = useRef<GeoJSON.FeatureCollection>({ type: "FeatureCollection", features: [] });
+  const boundaryDataRef = useRef<GeoJSON.FeatureCollection | null>(null);
+  const filterRef = useRef(filter);
   const onSelectRef = useRef(onSelectWater);
+
   const [basemap, setBasemap] = useState<BasemapMode>("satellite");
   const [boundaryData, setBoundaryData] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [isSeparated, setIsSeparated] = useState(false);
+
+  const { clusters, clusterGeoJson, pointsGeoJson } = useMemo(
+    () => buildTambonClusters(data),
+    [data],
+  );
+
+  // Build concise legend from water types actually present in current dataset
+  const legendTypes = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const d of data) {
+      if (!d.type || d.lat == null || d.lng == null) continue;
+      counts.set(d.type, (counts.get(d.type) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([type]) => ({
+        type,
+        short: getWaterTypeShortLabel(type),
+        color: getWaterTypeColor(type),
+      }));
+  }, [data]);
 
   dataRef.current = data;
+  clustersRef.current = clusters;
+  clusterGeoJsonRef.current = clusterGeoJson;
+  pointsGeoJsonRef.current = pointsGeoJson;
+  boundaryDataRef.current = boundaryData;
+  filterRef.current = filter;
   onSelectRef.current = onSelectWater;
 
   // Fetch dynamic PostGIS boundaries
@@ -81,25 +94,63 @@ export default function OverviewMap({
     return () => controller.abort();
   }, [filter.province, filter.district, filter.subdistrict]);
 
-  const applyLayers = (map: maplibregl.Map) => {
+  const updateClusterVisibility = (map: maplibregl.Map) => {
+    if (!styleReadyRef.current) return;
+    const singleTambon =
+      Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
+    const showPoints = singleTambon || map.getZoom() >= CLUSTER_ZOOM_THRESHOLD;
+
+    setIsSeparated(showPoints);
+
+    const clusterVis = showPoints ? "none" : "visible";
+    const pointVis = showPoints ? "visible" : "none";
+
+    for (const id of [TAMBON_CLUSTER_CIRCLE, TAMBON_CLUSTER_COUNT, TAMBON_CLUSTER_NAME]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", clusterVis);
+    }
+    if (map.getLayer(POINT_LAYER)) {
+      map.setLayoutProperty(POINT_LAYER, "visibility", pointVis);
+    }
+  };
+
+  const fitAllData = (map: maplibregl.Map) => {
+    const bounds = new maplibregl.LngLatBounds();
+    let hasPoint = false;
+    pointsGeoJsonRef.current.features.forEach((f) => {
+      if (f.geometry.type === "Point") {
+        bounds.extend(f.geometry.coordinates as [number, number]);
+        hasPoint = true;
+      }
+    });
+    if (hasPoint) {
+      map.fitBounds(bounds, {
+        padding: 50,
+        maxZoom: filterRef.current.subdistrict ? 13 : 10.2,
+        duration: 500,
+      });
+    }
+  };
+
+  const applyLayers = (map: maplibregl.Map, shouldFit = true) => {
     if (!styleReadyRef.current) return;
 
     // 1. Tambon Boundaries
-    if (boundaryData) {
+    const bData = boundaryDataRef.current;
+    if (bData) {
       const existingBoundary = map.getSource(BOUNDARY_SOURCE) as
         | maplibregl.GeoJSONSource
         | undefined;
       if (existingBoundary) {
-        existingBoundary.setData(boundaryData);
+        existingBoundary.setData(bData);
       } else {
-        map.addSource(BOUNDARY_SOURCE, { type: "geojson", data: boundaryData });
+        map.addSource(BOUNDARY_SOURCE, { type: "geojson", data: bData });
         map.addLayer({
           id: BOUNDARY_FILL,
           type: "fill",
           source: BOUNDARY_SOURCE,
           paint: {
             "fill-color": "#0EA5E9",
-            "fill-opacity": filter.subdistrict ? 0.14 : 0.06,
+            "fill-opacity": 0.08,
           },
         });
         map.addLayer({
@@ -108,96 +159,128 @@ export default function OverviewMap({
           source: BOUNDARY_SOURCE,
           paint: {
             "line-color": "#F59E0B",
-            "line-width": filter.subdistrict ? 2.5 : 1.5,
+            "line-width": 1.6,
           },
         });
       }
     }
 
-    // 2. Clustered Water Sources
-    const fc = buildGeoJson(dataRef.current);
-    const existingSrc = map.getSource(SOURCE_ID) as
+    // 2. Per-Tambon Cluster Source & Layers (1 bubble per Tambon)
+    const cGeo = clusterGeoJsonRef.current;
+    const existingClusterSrc = map.getSource(TAMBON_CLUSTER_SRC) as
       | maplibregl.GeoJSONSource
       | undefined;
-
-    if (existingSrc) {
-      existingSrc.setData(fc);
+    if (existingClusterSrc) {
+      existingClusterSrc.setData(cGeo);
     } else {
-      map.addSource(SOURCE_ID, {
+      map.addSource(TAMBON_CLUSTER_SRC, {
         type: "geojson",
-        data: fc,
-        cluster: true,
-        clusterMaxZoom: 12,
-        clusterRadius: 48,
+        data: cGeo,
       });
 
       map.addLayer({
-        id: CLUSTER_LAYER,
+        id: TAMBON_CLUSTER_CIRCLE,
         type: "circle",
-        source: SOURCE_ID,
-        filter: ["has", "point_count"],
+        source: TAMBON_CLUSTER_SRC,
         paint: {
           "circle-color": [
             "step",
-            ["get", "point_count"],
+            ["get", "count"],
             "#0284C7",
             30,
             "#0369A1",
-            150,
+            60,
             "#0B3954",
           ],
           "circle-radius": [
-            "step",
-            ["get", "point_count"],
-            16,
-            30,
+            "interpolate",
+            ["linear"],
+            ["get", "count"],
+            1,
+            15,
+            40,
             21,
-            150,
+            100,
             26,
           ],
           "circle-stroke-width": 2.5,
           "circle-stroke-color": "#FFFFFF",
+          "circle-opacity": 0.94,
         },
       });
 
       map.addLayer({
-        id: CLUSTER_COUNT_LAYER,
+        id: TAMBON_CLUSTER_COUNT,
         type: "symbol",
-        source: SOURCE_ID,
-        filter: ["has", "point_count"],
+        source: TAMBON_CLUSTER_SRC,
         layout: {
-          "text-field": ["get", "point_count_abbreviated"],
+          "text-field": ["to-string", ["get", "count"]],
           "text-font": ["Noto Sans Bold"],
           "text-size": 12,
+          "text-allow-overlap": true,
         },
         paint: { "text-color": "#FFFFFF" },
       });
 
       map.addLayer({
+        id: TAMBON_CLUSTER_NAME,
+        type: "symbol",
+        source: TAMBON_CLUSTER_SRC,
+        minzoom: 8.2,
+        layout: {
+          "text-field": ["get", "label"],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 11,
+          "text-offset": [0, 1.9],
+          "text-anchor": "top",
+          "text-optional": true,
+        },
+        paint: {
+          "text-color": "#FFFFFF",
+          "text-halo-color": "#0B3954",
+          "text-halo-width": 1.6,
+        },
+      });
+    }
+
+    // 3. Individual Color-Coded Water Sources (NO sub-clustering — all separate cleanly!)
+    const pGeo = pointsGeoJsonRef.current;
+    const existingPtSrc = map.getSource(POINTS_SRC) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (existingPtSrc) {
+      existingPtSrc.setData(pGeo);
+    } else {
+      map.addSource(POINTS_SRC, {
+        type: "geojson",
+        data: pGeo,
+      });
+
+      map.addLayer({
         id: POINT_LAYER,
         type: "circle",
-        source: SOURCE_ID,
-        filter: ["!", ["has", "point_count"]],
+        source: POINTS_SRC,
         paint: {
           "circle-color": ["get", "color"],
-          "circle-radius": 6.5,
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            11,
+            6,
+            14,
+            8,
+          ],
           "circle-stroke-width": 2,
           "circle-stroke-color": "#FFFFFF",
         },
       });
     }
 
-    // Fit map bounds to active points/boundary
-    const bounds = new maplibregl.LngLatBounds();
-    let hasPoint = false;
-    fc.features.forEach((f) => {
-      if (f.geometry.type === "Point") {
-        bounds.extend(f.geometry.coordinates as [number, number]);
-        hasPoint = true;
-      }
-    });
-    if (hasPoint) {
-      map.fitBounds(bounds, { padding: 48, maxZoom: 13, duration: 500 });
+    updateClusterVisibility(map);
+
+    if (shouldFit) {
+      fitAllData(map);
     }
   };
 
@@ -216,26 +299,53 @@ export default function OverviewMap({
 
     const onReady = () => {
       styleReadyRef.current = true;
-      applyLayers(map);
+      applyLayers(map, true);
     };
 
     map.on("style.load", onReady);
     map.on("load", onReady);
+    map.on("zoom", () => updateClusterVisibility(map));
 
-    map.on("click", CLUSTER_LAYER, async (e) => {
-      const features = map.queryRenderedFeatures(e.point, {
-        layers: [CLUSTER_LAYER],
-      });
-      const clusterId = features[0]?.properties?.cluster_id;
-      if (clusterId == null) return;
-      const src = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource;
-      const zoom = await src.getClusterExpansionZoom(clusterId);
-      const geom = features[0].geometry;
-      if (geom.type === "Point") {
-        map.easeTo({ center: geom.coordinates as [number, number], zoom });
+    // 1-CLICK TAMBON CLUSTER -> zoom straight into that Tambon & separate ALL markers!
+    const handleTambonClick = (e: maplibregl.MapLayerMouseEvent) => {
+      const feature = e.features?.[0];
+      if (!feature) return;
+      const clusterIdx = Number(feature.properties?.clusterIdx);
+      const cluster = clustersRef.current[clusterIdx];
+      if (!cluster) return;
+
+      const isSinglePoint =
+        Math.abs(cluster.maxLng - cluster.minLng) < 0.0005 &&
+        Math.abs(cluster.maxLat - cluster.minLat) < 0.0005;
+
+      if (isSinglePoint) {
+        map.flyTo({
+          center: [cluster.centerLng, cluster.centerLat],
+          zoom: 14,
+          duration: 600,
+        });
+      } else {
+        // Compute tight bounds, and guarantee zoom >= 11.8 so ALL markers separate immediately
+        const camera = map.cameraForBounds(
+          [
+            [cluster.minLng, cluster.minLat],
+            [cluster.maxLng, cluster.maxLat],
+          ],
+          { padding: 56, maxZoom: 14.5 },
+        );
+        const targetZoom = Math.max(camera?.zoom ?? 12.2, 11.8);
+        map.easeTo({
+          center: camera?.center ?? [cluster.centerLng, cluster.centerLat],
+          zoom: targetZoom,
+          duration: 600,
+        });
       }
-    });
+    };
 
+    map.on("click", TAMBON_CLUSTER_CIRCLE, handleTambonClick);
+    map.on("click", TAMBON_CLUSTER_COUNT, handleTambonClick);
+
+    // Individual marker click -> open Detail Drawer
     map.on("click", POINT_LAYER, (e) => {
       const feature = e.features?.[0];
       if (!feature) return;
@@ -244,7 +354,7 @@ export default function OverviewMap({
       if (item) onSelectRef.current(item);
     });
 
-    for (const layerId of [CLUSTER_LAYER, POINT_LAYER]) {
+    for (const layerId of [TAMBON_CLUSTER_CIRCLE, TAMBON_CLUSTER_COUNT, POINT_LAYER]) {
       map.on("mouseenter", layerId, () => {
         map.getCanvas().style.cursor = "pointer";
       });
@@ -264,9 +374,9 @@ export default function OverviewMap({
   // Re-apply data/boundaries when updated
   useEffect(() => {
     if (mapRef.current && styleReadyRef.current) {
-      applyLayers(mapRef.current);
+      applyLayers(mapRef.current, true);
     }
-  }, [data, boundaryData]);
+  }, [clusterGeoJson, pointsGeoJson, boundaryData]);
 
   // Switch basemap cleanly
   const toggleBasemap = (next: BasemapMode) => {
@@ -276,13 +386,13 @@ export default function OverviewMap({
     mapRef.current.setStyle(getBasemapStyle(next));
   };
 
-  // Fly to focused water source when row clicked in table
+  // Fly to focused water source when row clicked in table (also separates markers immediately)
   useEffect(() => {
     if (!mapRef.current || !focusWater?.lat || !focusWater?.lng) return;
     mapRef.current.flyTo({
       center: [Number(focusWater.lng), Number(focusWater.lat)],
-      zoom: 15,
-      duration: 700,
+      zoom: 14.5,
+      duration: 650,
     });
   }, [focusWater?.id]);
 
@@ -290,8 +400,8 @@ export default function OverviewMap({
     <div className="relative w-full h-full rounded-xl overflow-hidden bg-slate-200">
       <div ref={containerRef} className="w-full h-full" />
 
-      {/* Top-Left Controls: Basemap + Fullscreen GIS link */}
-      <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
+      {/* Top-Left Controls */}
+      <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-lg bg-white/95 backdrop-blur border border-slate-200 p-0.5 shadow-sm">
           <button
             type="button"
@@ -324,31 +434,52 @@ export default function OverviewMap({
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/95 backdrop-blur border border-slate-200 text-xs font-semibold text-navy-900 hover:bg-navy-900 hover:text-white shadow-sm transition"
         >
           <Maximize2 className="w-3.5 h-3.5" />
-          <span>เปิดแผนที่ GIS เต็มจอ</span>
+          <span>แผนที่ GIS เต็มจอ</span>
         </Link>
+
+        {isSeparated && !filter.subdistrict && clusters.length > 1 && (
+          <button
+            type="button"
+            onClick={() => mapRef.current && fitAllData(mapRef.current)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-navy-900/95 hover:bg-navy-800 text-white text-xs font-semibold shadow-sm transition"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+            <span>กลับดูกลุ่มรายตำบล</span>
+          </button>
+        )}
       </div>
 
-      {/* Bottom-Left Floating Legend */}
-      <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-2 shadow-sm hidden sm:block">
-        <div className="text-[10px] font-semibold text-slate-500 mb-1.5">สัญลักษณ์แผนที่</div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#0284C7] ring-1 ring-white" />
-            สระน้ำ / อ่างเก็บน้ำ
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#0D9488] ring-1 ring-white" />
-            หนองน้ำ / บึง
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#4F46E5] ring-1 ring-white" />
-            ประปา / บาดาล
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 h-0.5 bg-[#F59E0B] inline-block" />
-            ขอบเขตตำบล
-          </span>
-        </div>
+      {/* Bottom-Left Dynamic Legend */}
+      <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-2 shadow-sm max-w-[92%] sm:max-w-[540px]">
+        {!isSeparated ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-navy-900">
+              <span className="w-3 h-3 rounded-full bg-navy-900 ring-2 ring-white inline-block" />
+              กลุ่มแหล่งน้ำรายตำบล ({clusters.length} ตำบล) — คลิก 1 ครั้งเพื่อซูมแยกหมุดทั้งหมด
+            </span>
+          </div>
+        ) : (
+          <div>
+            <div className="text-[10px] font-semibold text-slate-500 mb-1">
+              สัญลักษณ์ประเภทแหล่งน้ำ
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700">
+              {legendTypes.map((lt) => (
+                <span key={lt.type} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full ring-1 ring-white shrink-0"
+                    style={{ backgroundColor: lt.color }}
+                  />
+                  <span>{lt.short}</span>
+                </span>
+              ))}
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 bg-[#F59E0B] inline-block" />
+                ขอบเขตตำบล
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

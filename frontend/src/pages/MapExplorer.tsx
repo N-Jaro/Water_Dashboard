@@ -26,6 +26,7 @@ import {
   type WaterProblemPin,
 } from "../services/apiService";
 import { getBasemapStyle, type BasemapMode } from "../components/Map/basemaps";
+import { buildTambonClusters, type TambonClusterInfo } from "../components/Map/tambonClusters";
 import WaterSourceDrawer from "../components/Drawer/WaterSourceDrawer";
 import ProjectDetailDrawer from "../components/Drawer/ProjectDetailDrawer";
 import {
@@ -33,7 +34,6 @@ import {
   formatCompactVolume,
   formatNumber,
   getProblemColor,
-  WATER_TYPE_COLORS,
 } from "../lib/format";
 
 interface MapExplorerProps {
@@ -49,10 +49,13 @@ const CHORO_SRC = "gis-choropleth-src";
 const CHORO_FILL = "gis-choropleth-fill";
 const CHORO_LINE = "gis-choropleth-line";
 
-const WS_SRC = "gis-ws-src";
+const WS_CLUSTER_SRC = "gis-ws-cluster-src";
 const WS_CLUSTER = "gis-ws-cluster";
 const WS_CLUSTER_COUNT = "gis-ws-cluster-count";
+const WS_CLUSTER_NAME = "gis-ws-cluster-name";
+const WS_SRC = "gis-ws-src";
 const WS_POINT = "gis-ws-point";
+const GIS_CLUSTER_ZOOM = 11.2;
 
 const PROB_SRC = "gis-prob-src";
 const PROB_POINT = "gis-prob-point";
@@ -87,12 +90,22 @@ export default function MapExplorer({
   const [drawerProject, setDrawerProject] = useState<ProjectItem | null>(null);
 
   const waterRef = useRef(waterData);
+  const clustersRef = useRef<TambonClusterInfo[]>([]);
+  const clusterGeoJsonRef = useRef<GeoJSON.FeatureCollection>({ type: "FeatureCollection", features: [] });
+  const pointsGeoJsonRef = useRef<GeoJSON.FeatureCollection>({ type: "FeatureCollection", features: [] });
+  const filterRef = useRef(filter);
   const problemsRef = useRef(problems);
   const projectsRef = useRef(projects);
   const boundariesRef = useRef(boundaries);
   const stateRef = useRef({ choroplethMode, showSources, showProblems, showProjects });
 
+  const { clusters, clusterGeoJson, pointsGeoJson } = buildTambonClusters(waterData);
+
   waterRef.current = waterData;
+  clustersRef.current = clusters;
+  clusterGeoJsonRef.current = clusterGeoJson;
+  pointsGeoJsonRef.current = pointsGeoJson;
+  filterRef.current = filter;
   problemsRef.current = problems;
   projectsRef.current = projects;
   boundariesRef.current = boundaries;
@@ -221,79 +234,108 @@ export default function MapExplorer({
       }
     }
 
-    // 2. Water Sources Layer (Clustered)
-    const wsFc: GeoJSON.FeatureCollection = {
-      type: "FeatureCollection",
-      features: waterRef.current
-        .filter((w) => w.lat != null && w.lng != null)
-        .map((w, idx) => ({
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [Number(w.lng), Number(w.lat)] },
-          properties: {
-            idx,
-            color: WATER_TYPE_COLORS[w.type] || "#0284C7",
-          },
-        })),
-    };
-    const wsSrc = map.getSource(WS_SRC) as maplibregl.GeoJSONSource | undefined;
-    if (wsSrc) {
-      wsSrc.setData(wsFc);
+    // 2. Per-Tambon Clusters + Individual Color-Coded Water Sources (1-click expand!)
+    const cGeo = clusterGeoJsonRef.current;
+    const pGeo = pointsGeoJsonRef.current;
+    const cSrc = map.getSource(WS_CLUSTER_SRC) as maplibregl.GeoJSONSource | undefined;
+    if (cSrc) {
+      cSrc.setData(cGeo);
     } else {
-      map.addSource(WS_SRC, {
-        type: "geojson",
-        data: wsFc,
-        cluster: true,
-        clusterMaxZoom: 12,
-        clusterRadius: 46,
-      });
+      map.addSource(WS_CLUSTER_SRC, { type: "geojson", data: cGeo });
       map.addLayer({
         id: WS_CLUSTER,
         type: "circle",
-        source: WS_SRC,
-        filter: ["has", "point_count"],
+        source: WS_CLUSTER_SRC,
         paint: {
           "circle-color": [
             "step",
-            ["get", "point_count"],
+            ["get", "count"],
             "#0284C7",
             30,
             "#0369A1",
-            120,
+            60,
             "#0B3954",
           ],
-          "circle-radius": ["step", ["get", "point_count"], 15, 30, 20, 120, 25],
-          "circle-stroke-width": 2,
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["get", "count"],
+            1,
+            15,
+            40,
+            21,
+            100,
+            26,
+          ],
+          "circle-stroke-width": 2.5,
           "circle-stroke-color": "#FFFFFF",
         },
       });
       map.addLayer({
         id: WS_CLUSTER_COUNT,
         type: "symbol",
-        source: WS_SRC,
-        filter: ["has", "point_count"],
+        source: WS_CLUSTER_SRC,
         layout: {
-          "text-field": ["get", "point_count_abbreviated"],
+          "text-field": ["to-string", ["get", "count"]],
           "text-font": ["Noto Sans Bold"],
           "text-size": 12,
+          "text-allow-overlap": true,
         },
         paint: { "text-color": "#FFFFFF" },
+      });
+      map.addLayer({
+        id: WS_CLUSTER_NAME,
+        type: "symbol",
+        source: WS_CLUSTER_SRC,
+        minzoom: 8.2,
+        layout: {
+          "text-field": ["get", "label"],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 11,
+          "text-offset": [0, 1.9],
+          "text-anchor": "top",
+          "text-optional": true,
+        },
+        paint: {
+          "text-color": "#FFFFFF",
+          "text-halo-color": "#0B3954",
+          "text-halo-width": 1.6,
+        },
+      });
+    }
+
+    const wsSrc = map.getSource(WS_SRC) as maplibregl.GeoJSONSource | undefined;
+    if (wsSrc) {
+      wsSrc.setData(pGeo);
+    } else {
+      map.addSource(WS_SRC, {
+        type: "geojson",
+        data: pGeo,
       });
       map.addLayer({
         id: WS_POINT,
         type: "circle",
         source: WS_SRC,
-        filter: ["!", ["has", "point_count"]],
         paint: {
           "circle-color": ["get", "color"],
-          "circle-radius": 6,
-          "circle-stroke-width": 1.8,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 6, 14, 8],
+          "circle-stroke-width": 2,
           "circle-stroke-color": "#FFFFFF",
         },
       });
     }
-    const wsVis = sWs ? "visible" : "none";
-    for (const id of [WS_CLUSTER, WS_CLUSTER_COUNT, WS_POINT]) {
-      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", wsVis);
+
+    const singleTambon =
+      Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
+    const showSeparated = singleTambon || map.getZoom() >= GIS_CLUSTER_ZOOM;
+
+    const clusterVis = sWs && !showSeparated ? "visible" : "none";
+    const pointVis = sWs && showSeparated ? "visible" : "none";
+    for (const id of [WS_CLUSTER, WS_CLUSTER_COUNT, WS_CLUSTER_NAME]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", clusterVis);
+    }
+    if (map.getLayer(WS_POINT)) {
+      map.setLayoutProperty(WS_POINT, "visibility", pointVis);
     }
 
     // 3. Water Problems Layer
@@ -364,13 +406,19 @@ export default function MapExplorer({
     if (fit) {
       const bounds = new maplibregl.LngLatBounds();
       let has = false;
-      wsFc.features.forEach((f) => {
+      pGeo.features.forEach((f) => {
         if (f.geometry.type === "Point") {
           bounds.extend(f.geometry.coordinates as [number, number]);
           has = true;
         }
       });
-      if (has) map.fitBounds(bounds, { padding: 50, maxZoom: 13, duration: 500 });
+      if (has) {
+        map.fitBounds(bounds, {
+          padding: 50,
+          maxZoom: filterRef.current.subdistrict ? 13 : 10.2,
+          duration: 500,
+        });
+      }
     }
   };
 
@@ -392,17 +440,51 @@ export default function MapExplorer({
     };
     map.on("style.load", onReady);
     map.on("load", onReady);
-
-    // Cluster click
-    map.on("click", WS_CLUSTER, async (e) => {
-      const features = map.queryRenderedFeatures(e.point, { layers: [WS_CLUSTER] });
-      const cid = features[0]?.properties?.cluster_id;
-      if (cid == null) return;
-      const src = map.getSource(WS_SRC) as maplibregl.GeoJSONSource;
-      const zoom = await src.getClusterExpansionZoom(cid);
-      const g = features[0].geometry;
-      if (g.type === "Point") map.easeTo({ center: g.coordinates as [number, number], zoom });
+    map.on("zoom", () => {
+      if (!styleReadyRef.current) return;
+      const { showSources: sWs } = stateRef.current;
+      const singleTambon =
+        Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
+      const showSeparated = singleTambon || map.getZoom() >= GIS_CLUSTER_ZOOM;
+      for (const id of [WS_CLUSTER, WS_CLUSTER_COUNT, WS_CLUSTER_NAME]) {
+        if (map.getLayer(id)) {
+          map.setLayoutProperty(id, "visibility", sWs && !showSeparated ? "visible" : "none");
+        }
+      }
+      if (map.getLayer(WS_POINT)) {
+        map.setLayoutProperty(WS_POINT, "visibility", sWs && showSeparated ? "visible" : "none");
+      }
     });
+
+    // 1-Click Tambon Cluster -> zoom straight to Tambon & separate ALL markers
+    const handleTambonClick = (e: maplibregl.MapLayerMouseEvent) => {
+      const feature = e.features?.[0];
+      if (!feature) return;
+      const cIdx = Number(feature.properties?.clusterIdx);
+      const cluster = clustersRef.current[cIdx];
+      if (!cluster) return;
+      const isSingle =
+        Math.abs(cluster.maxLng - cluster.minLng) < 0.0005 &&
+        Math.abs(cluster.maxLat - cluster.minLat) < 0.0005;
+      if (isSingle) {
+        map.flyTo({ center: [cluster.centerLng, cluster.centerLat], zoom: 14, duration: 600 });
+      } else {
+        const cam = map.cameraForBounds(
+          [
+            [cluster.minLng, cluster.minLat],
+            [cluster.maxLng, cluster.maxLat],
+          ],
+          { padding: 56, maxZoom: 14.5 },
+        );
+        map.easeTo({
+          center: cam?.center ?? [cluster.centerLng, cluster.centerLat],
+          zoom: Math.max(cam?.zoom ?? 12.2, 11.8),
+          duration: 600,
+        });
+      }
+    };
+    map.on("click", WS_CLUSTER, handleTambonClick);
+    map.on("click", WS_CLUSTER_COUNT, handleTambonClick);
 
     // Water source click -> open Drawer
     map.on("click", WS_POINT, (e) => {

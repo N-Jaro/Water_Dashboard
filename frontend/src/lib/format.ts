@@ -65,19 +65,31 @@ export function formatCompactBudget(baht: number | null | undefined): {
   };
 }
 
+// Exact 10 Standard Water Types from PostgreSQL `water_types` table
 export const WATER_TYPE_COLORS: Record<string, string> = {
-  สระน้ำ: "#0284C7",
-  หนองน้ำ: "#0D9488",
-  ฝาย: "#2563EB",
-  ลำห้วย: "#0891B2",
-  ประปาหมู่บ้าน: "#4F46E5",
-  บ่อบาดาล: "#7C3AED",
-  อ่างเก็บน้ำ: "#0369A1",
-  บึง: "#059669",
-  แม่น้ำ: "#1D4ED8",
-  คลอง: "#06B6D4",
-  แก้มลิง: "#0284C7",
-  ทำนบ: "#4338CA",
+  "บ่อน้ำตื้น/บ่อตอก/บ่อวง": "#8B5CF6", // Violet
+  "บ่อบาดาล/บ่อโยก": "#4F46E5", // Indigo
+  "หนอง/บึง/กุด": "#0D9488", // Teal
+  อ่างเก็บน้ำ: "#0284C7", // Ocean Blue
+  เขื่อน: "#1D4ED8", // Royal Blue
+  อาคารชลศาสตร์: "#F59E0B", // Amber
+  "สระน้ำ/บ่อน้ำ/แก้มลิง (มนุษย์สร้าง)": "#06B6D4", // Cyan
+  "พรุ/ทะเลสาบ/บ่อน้ำ": "#10B981", // Emerald
+  "ลำห้วย/คลอง/ลำประโดง/ลำธาร/แม่น้ำ/เหมืองดิน": "#E11D48", // Rose
+  ระบบประปาหมู่บ้าน: "#16A34A", // Green
+};
+
+export const WATER_TYPE_SHORT_LABELS: Record<string, string> = {
+  "บ่อน้ำตื้น/บ่อตอก/บ่อวง": "บ่อน้ำตื้น/บ่อวง",
+  "บ่อบาดาล/บ่อโยก": "บ่อบาดาล",
+  "หนอง/บึง/กุด": "หนอง/บึง/กุด",
+  อ่างเก็บน้ำ: "อ่างเก็บน้ำ",
+  เขื่อน: "เขื่อน",
+  อาคารชลศาสตร์: "อาคารชลศาสตร์",
+  "สระน้ำ/บ่อน้ำ/แก้มลิง (มนุษย์สร้าง)": "สระน้ำ/แก้มลิง",
+  "พรุ/ทะเลสาบ/บ่อน้ำ": "พรุ/ทะเลสาบ",
+  "ลำห้วย/คลอง/ลำประโดง/ลำธาร/แม่น้ำ/เหมืองดิน": "ลำห้วย/คลอง/แม่น้ำ",
+  ระบบประปาหมู่บ้าน: "ประปาหมู่บ้าน",
 };
 
 export const PROBLEM_COLORS: Record<string, string> = {
@@ -97,7 +109,26 @@ export const STRATEGY_COLORS: string[] = [
 ];
 
 export function getWaterTypeColor(type: string): string {
-  return WATER_TYPE_COLORS[type] || "#0284C7";
+  const t = (type || "").trim();
+  if (!t) return "#64748B";
+  if (WATER_TYPE_COLORS[t]) return WATER_TYPE_COLORS[t];
+  // Fuzzy match for composite or raw legacy labels
+  if (t.includes("ประปา")) return "#16A34A";
+  if (t.includes("บาดาล") || t.includes("บ่อโยก")) return "#4F46E5";
+  if (t.includes("บ่อน้ำตื้น") || t.includes("บ่อตอก") || t.includes("บ่อวง")) return "#8B5CF6";
+  if (t.includes("อาคารชลศาสตร์") || t.includes("ฝาย") || t.includes("ประตูระบาย")) return "#F59E0B";
+  if (t.includes("ลำห้วย") || t.includes("คลอง") || t.includes("แม่น้ำ") || t.includes("ลำธาร")) return "#E11D48";
+  if (t.includes("หนอง") || t.includes("บึง") || t.includes("กุด")) return "#0D9488";
+  if (t.includes("อ่างเก็บน้ำ")) return "#0284C7";
+  if (t.includes("เขื่อน")) return "#1D4ED8";
+  if (t.includes("พรุ") || t.includes("ทะเลสาบ")) return "#10B981";
+  if (t.includes("สระ") || t.includes("แก้มลิง")) return "#06B6D4";
+  return "#64748B";
+}
+
+export function getWaterTypeShortLabel(type: string): string {
+  const t = (type || "").trim();
+  return WATER_TYPE_SHORT_LABELS[t] || t || "อื่นๆ";
 }
 
 export function getProblemColor(category: string): string {
