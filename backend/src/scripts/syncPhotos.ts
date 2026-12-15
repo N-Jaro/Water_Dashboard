@@ -1,10 +1,19 @@
 import "dotenv/config";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { prisma } from "../lib/prisma.js";
 
 const MEDIA_DIR = process.env.MEDIA_DIR || "/data/media";
 const TARGET_SUBDIR = "water-sources";
+
+// Known SHA-256 prefixes (16 hex chars) of Epicollect5 "PHOTO NOT SYNCED YET" placeholder images
+const EPICOLLECT_PLACEHOLDER_HASHES = new Set(["ebcd4e14828314b7"]);
+
+function isPlaceholderBuffer(buf: Buffer): boolean {
+  const hash16 = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
+  return EPICOLLECT_PLACEHOLDER_HASHES.has(hash16);
+}
 
 function normalizeDownloadUrl(rawUrl: string): string {
   const driveMatch = rawUrl.match(/drive\.google\.com\/file\/d\/([^/]+)/i);
@@ -71,6 +80,9 @@ async function downloadOne(item: {
     if (buf.length < 512) {
       throw new Error(`Image too small (${buf.length} bytes)`);
     }
+    if (isPlaceholderBuffer(buf)) {
+      throw new Error("Epicollect5 placeholder image (PHOTO NOT SYNCED YET)");
+    }
 
     const ext = guessExt(contentType);
     const relPath = `${TARGET_SUBDIR}/${safeId}${ext}`;
@@ -94,13 +106,43 @@ async function downloadOne(item: {
     );
     await prisma.waterSource.update({
       where: { id: item.id },
-      data: { imageSyncStatus: "FAILED" },
+      data: { localImagePath: null, imageSyncStatus: "FAILED" },
     });
     return "FAILED";
   }
 }
 
+async function cleanExistingPlaceholders() {
+  const targetDir = path.join(MEDIA_DIR, TARGET_SUBDIR);
+  if (!fs.existsSync(targetDir)) return;
+  const placeholderRelPaths: string[] = [];
+  for (const file of fs.readdirSync(targetDir)) {
+    const full = path.join(targetDir, file);
+    if (!fs.statSync(full).isFile()) continue;
+    const buf = fs.readFileSync(full);
+    if (isPlaceholderBuffer(buf)) {
+      placeholderRelPaths.push(`${TARGET_SUBDIR}/${file}`);
+      fs.unlinkSync(full);
+    }
+  }
+  if (placeholderRelPaths.length === 0) {
+    console.log("✅ No placeholder photo files found on disk.");
+    return;
+  }
+  const updated = await prisma.waterSource.updateMany({
+    where: { localImagePath: { in: placeholderRelPaths } },
+    data: { localImagePath: null, imageSyncStatus: "FAILED" },
+  });
+  console.log(
+    `🧹 Removed ${placeholderRelPaths.length} Epicollect5 placeholder file(s) and marked ${updated.count} DB record(s) as FAILED.`,
+  );
+}
+
 async function main() {
+  if (process.argv.includes("--clean-placeholders")) {
+    await cleanExistingPlaceholders();
+    return;
+  }
   const retryFailed = process.argv.includes("--retry-failed");
   const statuses = retryFailed ? ["PENDING", "FAILED"] : ["PENDING"];
 

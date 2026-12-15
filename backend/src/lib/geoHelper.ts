@@ -42,9 +42,16 @@ export function extractEpicollectProject(url: string | null): string | null {
   return match ? match[1] : null;
 }
 
-export function resolvePublicImageUrl(localPath: string | null, originalUrl: string | null): string {
+export function resolvePublicImageUrl(
+  localPath: string | null,
+  originalUrl: string | null,
+  syncStatus?: string | null,
+): string {
   if (localPath) {
     return localPath.startsWith("/") ? localPath : `/media/${localPath}`;
+  }
+  if (syncStatus === "FAILED" || syncStatus === "PLACEHOLDER") {
+    return "";
   }
   return originalUrl ?? "";
 }

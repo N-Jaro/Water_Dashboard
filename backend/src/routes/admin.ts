@@ -244,7 +244,7 @@ export async function adminRoutes(app: FastifyInstance) {
           lng: r.lng,
           imageSyncStatus: r.imageSyncStatus,
           originalImageUrl: r.originalImageUrl ?? "",
-          image: resolvePublicImageUrl(r.localImagePath, r.originalImageUrl),
+          image: resolvePublicImageUrl(r.localImagePath, r.originalImageUrl, r.imageSyncStatus),
         })),
       };
     },

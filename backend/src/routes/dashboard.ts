@@ -427,7 +427,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
         problem: row.problemText ?? "",
         lat: row.lat,
         lng: row.lng,
-        image: resolvePublicImageUrl(row.localImagePath, row.originalImageUrl),
+        image: resolvePublicImageUrl(row.localImagePath, row.originalImageUrl, row.imageSyncStatus),
       })),
     };
   });
@@ -536,7 +536,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
       problem: row.problemText ?? "",
       lat: row.lat,
       lng: row.lng,
-      image: resolvePublicImageUrl(row.localImagePath, row.originalImageUrl),
+      image: resolvePublicImageUrl(row.localImagePath, row.originalImageUrl, row.imageSyncStatus),
       imageSyncStatus: row.imageSyncStatus,
       updatedAt: row.updatedAt,
       storageEntries: row.storageEntries,
@@ -617,7 +617,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
           problem: r.problemText ?? "",
           lat: r.lat,
           lng: r.lng,
-          image: resolvePublicImageUrl(r.localImagePath, r.originalImageUrl),
+          image: resolvePublicImageUrl(r.localImagePath, r.originalImageUrl, r.imageSyncStatus),
         },
       }));
 

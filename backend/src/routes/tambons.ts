@@ -393,7 +393,7 @@ export async function tambonRoutes(app: FastifyInstance) {
         problem: w.problemText ?? "",
         lat: w.lat,
         lng: w.lng,
-        image: resolvePublicImageUrl(w.localImagePath, w.originalImageUrl),
+        image: resolvePublicImageUrl(w.localImagePath, w.originalImageUrl, w.imageSyncStatus),
       })),
       waterProblems: waterProblems.map((p) => ({
         id: p.id,
