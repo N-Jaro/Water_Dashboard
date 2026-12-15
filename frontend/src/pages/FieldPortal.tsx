@@ -504,8 +504,8 @@ export default function FieldPortal() {
   // Mobile-friendly Login Gate
   if (!user) {
     return (
-      <div className="min-h-[calc(100vh-64px)] bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-elevated p-6 sm:p-7">
+      <div className="min-h-[calc(100dvh-64px)] bg-slate-50 flex items-center justify-center px-4 py-6">
+        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-elevated p-5 sm:p-7">
           <div className="flex items-center gap-3 mb-5">
             <div className="w-12 h-12 rounded-2xl bg-hydro-600 text-white flex items-center justify-center shrink-0">
               <Smartphone className="w-6 h-6" />

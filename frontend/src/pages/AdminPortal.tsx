@@ -235,8 +235,8 @@ export default function AdminPortal({
   // Login Gate
   if (!user) {
     return (
-      <div className="min-h-[calc(100vh-64px)] bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-elevated p-7">
+      <div className="min-h-[calc(100dvh-64px)] bg-slate-50 flex items-center justify-center px-4 py-6">
+        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-elevated p-5 sm:p-7">
           <div className="flex items-center gap-3 mb-6">
             <div className="w-11 h-11 rounded-xl bg-navy-900 text-white flex items-center justify-center">
               <ShieldCheck className="w-6 h-6" />
