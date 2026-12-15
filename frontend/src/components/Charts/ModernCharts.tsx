@@ -18,7 +18,7 @@ import {
   getProblemColor,
   getWaterTypeColor,
   shortStrategyName,
-  STRATEGY_COLORS,
+  getStrategyColor,
 } from "../../lib/format";
 
 ChartJS.register(
@@ -448,10 +448,10 @@ export function StrategyBreakdownChart({
     datasets: [
       {
         data: values,
-        backgroundColor: fullKeys.map((k, i) =>
+        backgroundColor: fullKeys.map((k) =>
           activeStrategy && activeStrategy !== k
             ? "#CBD5E1"
-            : STRATEGY_COLORS[i % STRATEGY_COLORS.length],
+            : getStrategyColor(k),
         ),
         borderRadius: 6,
         borderSkipped: false,

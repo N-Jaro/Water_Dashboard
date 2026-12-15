@@ -311,8 +311,12 @@ export default function WaterManagement({
             />
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-card p-3 min-h-[360px]">
-            <ProjectMap projects={mapProjects} filter={filter} />
+          <div className="bg-white rounded-xl border border-slate-200 shadow-card p-3 h-[380px]">
+            <ProjectMap
+              projects={mapProjects}
+              filter={filter}
+              onSelectProject={setDrawerProject}
+            />
           </div>
         </section>
 

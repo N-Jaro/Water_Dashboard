@@ -135,6 +135,15 @@ export function getProblemColor(category: string): string {
   return PROBLEM_COLORS[category] || "#DC2626";
 }
 
+export function getStrategyColor(strategy: string): string {
+  const m = (strategy || "").match(/ยุทธศาสตร์(?:ที่)?\s*(\d+)/);
+  if (m) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= STRATEGY_COLORS.length) return STRATEGY_COLORS[n - 1];
+  }
+  return "#64748B";
+}
+
 export function shortStrategyName(full: string): string {
   const match = full.match(/ยุทธศาสตร์ที่\s*\d+\s*[:：]?\s*(.+)/);
   if (match) return match[1].trim();
