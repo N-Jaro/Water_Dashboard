@@ -374,8 +374,8 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
   };
 
   return (
-    <div className="relative w-full h-full min-h-[340px] rounded-xl overflow-hidden bg-slate-200">
-      <div ref={containerRef} className="absolute inset-0" />
+    <div className="relative w-full h-full rounded-xl overflow-hidden bg-slate-200">
+      <div ref={containerRef} className="w-full h-full" />
 
       <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-lg bg-white/95 backdrop-blur border border-slate-200 p-0.5 shadow-sm">
