@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   RotateCcw,
   SlidersHorizontal,
+  ZoomOut,
 } from "lucide-react";
 import type { SelectedFilter } from "../types/Filter";
 import type { WaterSource } from "../types/Water";
@@ -82,6 +83,7 @@ export default function MapExplorer({
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [basemap, setBasemap] = useState<BasemapMode>("satellite");
+  const [isZoomedIn, setIsZoomedIn] = useState(false);
   const [choroplethMode, setChoroplethMode] = useState<ChoroplethMode>("storage");
   const [showSources, setShowSources] = useState(true);
   const [showProblems, setShowProblems] = useState(true);
@@ -479,6 +481,7 @@ export default function MapExplorer({
     map.on("load", onReady);
     map.on("zoom", () => {
       if (!styleReadyRef.current) return;
+      setIsZoomedIn(map.getZoom() >= 9.5);
       const { showSources: sWs } = stateRef.current;
       const singleTambon =
         Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
@@ -632,6 +635,20 @@ export default function MapExplorer({
     setBasemap(mode);
     styleReadyRef.current = false;
     mapRef.current.setStyle(getBasemapStyle(mode));
+  };
+
+  const handleZoomOutOverview = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!filterRef.current.subdistrict && clustersRef.current.length > 1) {
+      syncMapLayers(map, true);
+    } else {
+      map.easeTo({
+        center: map.getCenter(),
+        zoom: Math.min(map.getZoom() - 3, 8.2),
+        duration: 550,
+      });
+    }
   };
 
   return (
@@ -858,6 +875,17 @@ export default function MapExplorer({
               <span>แผนที่ถนน</span>
             </button>
           </div>
+
+          {isZoomedIn && (
+            <button
+              type="button"
+              onClick={handleZoomOutOverview}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-navy-900/95 hover:bg-navy-800 text-white text-xs font-semibold shadow-sm transition"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+              <span>ซูมออกภาพรวม</span>
+            </button>
+          )}
         </div>
 
         {/* Dynamic Bottom-Right Legend */}

@@ -57,6 +57,7 @@ export default function OverviewMap({
   const [basemap, setBasemap] = useState<BasemapMode>("satellite");
   const [boundaryData, setBoundaryData] = useState<GeoJSON.FeatureCollection | null>(null);
   const [isSeparated, setIsSeparated] = useState(false);
+  const [isZoomedIn, setIsZoomedIn] = useState(false);
 
   const { clusters, clusterGeoJson, pointsGeoJson } = useMemo(
     () => buildTambonClusters(data),
@@ -106,6 +107,7 @@ export default function OverviewMap({
     const showPoints = singleTambon || map.getZoom() >= CLUSTER_ZOOM_THRESHOLD;
 
     setIsSeparated(showPoints);
+    setIsZoomedIn(map.getZoom() >= 9.5);
 
     const clusterVis = showPoints ? "none" : "visible";
     const pointVis = showPoints ? "visible" : "none";
@@ -432,6 +434,20 @@ export default function OverviewMap({
     });
   }, [focusWater?.id]);
 
+  const handleZoomOutOverview = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!filterRef.current.subdistrict && clustersRef.current.length > 1) {
+      fitAllData(map);
+    } else {
+      map.easeTo({
+        center: map.getCenter(),
+        zoom: Math.min(map.getZoom() - 3, 8.2),
+        duration: 550,
+      });
+    }
+  };
+
   return (
     <div className="relative w-full h-full rounded-xl overflow-hidden bg-slate-200">
       <div ref={containerRef} className="w-full h-full" />
@@ -473,14 +489,14 @@ export default function OverviewMap({
           <span>แผนที่ GIS เต็มจอ</span>
         </Link>
 
-        {isSeparated && !filter.subdistrict && clusters.length > 1 && (
+        {isZoomedIn && (
           <button
             type="button"
-            onClick={() => mapRef.current && fitAllData(mapRef.current)}
+            onClick={handleZoomOutOverview}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-navy-900/95 hover:bg-navy-800 text-white text-xs font-semibold shadow-sm transition"
           >
             <ZoomOut className="w-3.5 h-3.5" />
-            <span>กลับดูกลุ่มรายตำบล</span>
+            <span>ซูมออกภาพรวม</span>
           </button>
         )}
       </div>
