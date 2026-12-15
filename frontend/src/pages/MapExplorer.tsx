@@ -26,7 +26,12 @@ import {
   type WaterProblemPin,
 } from "../services/apiService";
 import { getBasemapStyle, type BasemapMode } from "../components/Map/basemaps";
-import { buildTambonClusters, type TambonClusterInfo } from "../components/Map/tambonClusters";
+import {
+  buildTambonClusters,
+  extendBoundsFromGeoJson,
+  filterMatchingBoundaryFeatures,
+  type TambonClusterInfo,
+} from "../components/Map/tambonClusters";
 import WaterSourceDrawer from "../components/Drawer/WaterSourceDrawer";
 import ProjectDetailDrawer from "../components/Drawer/ProjectDetailDrawer";
 import {
@@ -423,19 +428,32 @@ export default function MapExplorer({
     }
 
     if (fit) {
+      const f = filterRef.current;
       const bounds = new maplibregl.LngLatBounds();
-      let has = false;
-      pGeo.features.forEach((f) => {
-        if (f.geometry.type === "Point") {
-          bounds.extend(f.geometry.coordinates as [number, number]);
-          has = true;
-        }
-      });
-      if (has) {
+      let hasBounds = false;
+      const matchedBoundaries = filterMatchingBoundaryFeatures(boundariesRef.current, f);
+      if (f.subdistrict || f.district || f.province) {
+        hasBounds = extendBoundsFromGeoJson(bounds, matchedBoundaries);
+      }
+      if (!hasBounds) {
+        hasBounds = extendBoundsFromGeoJson(bounds, pGeo);
+      }
+      if (!hasBounds) {
+        hasBounds = extendBoundsFromGeoJson(bounds, boundariesRef.current);
+      }
+      if (hasBounds) {
+        const isSingleTambon = Boolean(f.subdistrict) || clustersRef.current.length === 1;
+        const maxZoom = isSingleTambon
+          ? 13.5
+          : f.district
+            ? 12.0
+            : f.province
+              ? 10.5
+              : 9.2;
         map.fitBounds(bounds, {
           padding: 50,
-          maxZoom: filterRef.current.subdistrict ? 13 : 10.2,
-          duration: 500,
+          maxZoom,
+          duration: 550,
         });
       }
     }

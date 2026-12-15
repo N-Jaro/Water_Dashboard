@@ -8,7 +8,12 @@ import type { WaterSource } from "../../types/Water";
 import type { SelectedFilter } from "../../types/Filter";
 import { fetchBoundariesGeoJson } from "../../services/apiService";
 import { getBasemapStyle, type BasemapMode } from "./basemaps";
-import { buildTambonClusters, type TambonClusterInfo } from "./tambonClusters";
+import {
+  buildTambonClusters,
+  extendBoundsFromGeoJson,
+  filterMatchingBoundaryFeatures,
+  type TambonClusterInfo,
+} from "./tambonClusters";
 import { getWaterTypeColor, getWaterTypeShortLabel } from "../../lib/format";
 
 interface OverviewMapProps {
@@ -114,19 +119,35 @@ export default function OverviewMap({
   };
 
   const fitAllData = (map: maplibregl.Map) => {
+    const f = filterRef.current;
     const bounds = new maplibregl.LngLatBounds();
-    let hasPoint = false;
-    pointsGeoJsonRef.current.features.forEach((f) => {
-      if (f.geometry.type === "Point") {
-        bounds.extend(f.geometry.coordinates as [number, number]);
-        hasPoint = true;
-      }
-    });
-    if (hasPoint) {
+    // Prefer fitting to the selected Tambon/District PostGIS polygon when available,
+    // falling back to water source points if no polygon exists
+    let hasBounds = false;
+    const matchedBoundaries = filterMatchingBoundaryFeatures(boundaryDataRef.current, f);
+    if (f.subdistrict || f.district || f.province) {
+      hasBounds = extendBoundsFromGeoJson(bounds, matchedBoundaries);
+    }
+    if (!hasBounds) {
+      hasBounds = extendBoundsFromGeoJson(bounds, pointsGeoJsonRef.current);
+    }
+    if (!hasBounds) {
+      hasBounds = extendBoundsFromGeoJson(bounds, boundaryDataRef.current);
+    }
+
+    if (hasBounds) {
+      const isSingleTambon = Boolean(f.subdistrict) || clustersRef.current.length === 1;
+      const maxZoom = isSingleTambon
+        ? 13.5
+        : f.district
+          ? 12.0
+          : f.province
+            ? 10.5
+            : 9.2;
       map.fitBounds(bounds, {
-        padding: 50,
-        maxZoom: filterRef.current.subdistrict ? 13 : 10.2,
-        duration: 500,
+        padding: 48,
+        maxZoom,
+        duration: 550,
       });
     }
   };

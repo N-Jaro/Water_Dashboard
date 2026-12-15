@@ -1,6 +1,53 @@
 import type * as GeoJSON from "geojson";
+import maplibregl from "maplibre-gl";
 import type { WaterSource } from "../../types/Water";
 import { getWaterTypeColor } from "../../lib/format";
+
+export function extendBoundsFromGeoJson(
+  bounds: maplibregl.LngLatBounds,
+  fc: GeoJSON.FeatureCollection | null | undefined,
+): boolean {
+  if (!fc || !fc.features || fc.features.length === 0) return false;
+  let extended = false;
+
+  const walkCoords = (coords: unknown) => {
+    if (!Array.isArray(coords) || coords.length === 0) return;
+    if (typeof coords[0] === "number" && typeof coords[1] === "number") {
+      const lng = coords[0];
+      const lat = coords[1];
+      if (Number.isFinite(lng) && Number.isFinite(lat)) {
+        bounds.extend([lng, lat]);
+        extended = true;
+      }
+      return;
+    }
+    for (const child of coords) {
+      walkCoords(child);
+    }
+  };
+
+  for (const f of fc.features) {
+    if (f.geometry && "coordinates" in f.geometry) {
+      walkCoords(f.geometry.coordinates);
+    }
+  }
+  return extended;
+}
+
+export function filterMatchingBoundaryFeatures(
+  fc: GeoJSON.FeatureCollection | null | undefined,
+  filter: { province?: string; district?: string; subdistrict?: string },
+): GeoJSON.FeatureCollection | null {
+  if (!fc || !fc.features || fc.features.length === 0) return null;
+  const matched = fc.features.filter((f) => {
+    const p = (f.properties || {}) as Record<string, unknown>;
+    if (filter.province && String(p.province || "") !== filter.province) return false;
+    if (filter.district && String(p.district || "") !== filter.district) return false;
+    if (filter.subdistrict && String(p.subdistrict || "") !== filter.subdistrict) return false;
+    return true;
+  });
+  return matched.length > 0 ? { type: "FeatureCollection", features: matched } : null;
+}
 
 export interface TambonClusterInfo {
   key: string;
