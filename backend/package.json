@@ -1,0 +1,35 @@
+{
+  "name": "water-dashboard-backend",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate deploy",
+    "seed:lookups": "tsx src/scripts/seedLookups.ts",
+    "import:boundaries": "tsx src/scripts/importBoundaries.ts",
+    "import:ck": "tsx src/scripts/importCk.ts",
+    "import:supabase": "tsx src/scripts/importSupabase.ts",
+    "diff:supabase": "tsx src/scripts/diffSupabase.ts",
+    "sync:photos": "tsx src/scripts/syncPhotos.ts",
+    "verify:parity": "tsx src/scripts/verifyParity.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.2",
+    "@prisma/client": "^6.5.0",
+    "@supabase/supabase-js": "^2.49.1",
+    "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
+    "fastify": "^5.2.1",
+    "tsx": "^4.19.3",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "prisma": "^6.5.0",
+    "typescript": "^5.8.2"
+  }
+}

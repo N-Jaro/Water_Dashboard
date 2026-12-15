@@ -1,0 +1,10 @@
+# Development overrides — exposes Postgres and API on localhost only
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+services:
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  api:
+    ports:
+      - "127.0.0.1:4000:4000"

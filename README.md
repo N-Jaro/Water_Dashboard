@@ -1,75 +1,50 @@
-# React + TypeScript + Vite
+# Water Dashboard v2 — ระบบสารสนเทศเพื่อจัดทำแผนน้ำระดับตำบล
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Self-hosted, portable Docker Compose platform for subdistrict water resource planning, backed by **PostgreSQL 16 + PostGIS**, **Node.js + TypeScript (Fastify + Prisma)**, **React 19 + Vite + MapLibre GL + Chart.js**, and **Nginx**.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Quick Start (Any Linux Server with Docker)
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+git clone -b revamp/v2 https://github.com/N-Jaro/Water_Dashboard.git
+cd Water_Dashboard
+cp .env.example .env
+# Edit .env and set a strong POSTGRES_PASSWORD
+docker compose up -d --build
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Open `http://<server-ip>/` (Water Sources Dashboard) and `http://<server-ip>/water-management` (Project Bank).
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+---
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Data Migration Commands (Run Inside Docker)
 
+```bash
+# 1. Import PostGIS subdistrict boundaries (90 Tambons)
+docker compose exec api npm run import:boundaries
+
+# 2. Preview & validate Tambon CK Excel workbooks (dry-run — writes nothing)
+docker compose exec api npm run import:ck -- --input /data/imports --dry-run
+
+# 3. Commit validated Tambon CK Excel workbooks into PostgreSQL + PostGIS
+docker compose exec api npm run import:ck -- --input /data/imports --commit
+
+# 4. (Optional) Migrate existing records from legacy Supabase (.env LEGACY_SUPABASE_*)
+docker compose exec api npm run import:supabase -- --commit
+
+# 5. Download Epicollect5 / Google Drive photos to local server storage
+docker compose exec api npm run sync:photos
+
+# 6. Print data parity report across all imported Tambons
+docker compose exec api npm run verify:parity
 ```
+
+---
+
+## Documentation (`docs/`)
+- [Management Overview (TH/EN)](docs/01-management-overview.md)
+- [Architecture & Database Design (TH/EN)](docs/02-architecture-and-db.md)
+- [Deployment & Operations Runbook (TH/EN)](docs/03-deployment-runbook.md)
+- [Data Migration Guide (TH/EN)](docs/04-data-migration-guide.md)
+- [Changelog & Decision Log](docs/CHANGELOG.md)

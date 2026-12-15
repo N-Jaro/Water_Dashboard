@@ -1,0 +1,9 @@
+.git
+.env
+old_data
+backups
+data
+docs
+**/node_modules
+**/dist
+**/*.log

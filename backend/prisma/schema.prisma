@@ -1,0 +1,446 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// LAYER 1: MASTER GEOGRAPHIC & LOOKUP TABLES
+// ============================================================
+
+model Province {
+  id        Int        @id @default(autoincrement())
+  pcode     String?    @unique
+  nameTh    String     @unique @map("name_th")
+  nameEn    String?    @map("name_en")
+  region    String?
+  zone      String?
+  createdAt DateTime   @default(now()) @map("created_at")
+  districts District[]
+
+  @@map("provinces")
+}
+
+model District {
+  id           Int           @id @default(autoincrement())
+  provinceId   Int           @map("province_id")
+  pcode        String?       @unique
+  nameTh       String        @map("name_th")
+  nameEn       String?       @map("name_en")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  province     Province      @relation(fields: [provinceId], references: [id], onDelete: Restrict)
+  subdistricts Subdistrict[]
+
+  @@unique([provinceId, nameTh])
+  @@index([provinceId])
+  @@map("districts")
+}
+
+model Subdistrict {
+  id             Int                                    @id @default(autoincrement())
+  districtId     Int                                    @map("district_id")
+  pcode          String?                                @unique
+  nameTh         String                                 @map("name_th")
+  nameEn         String?                                @map("name_en")
+  areaSqkm       Float?                                 @map("area_sqkm")
+  boundaryGeom   Unsupported("geometry(MultiPolygon,4326)")? @map("boundary_geom")
+  createdAt      DateTime                               @default(now()) @map("created_at")
+  updatedAt      DateTime                               @updatedAt @map("updated_at")
+  district       District                               @relation(fields: [districtId], references: [id], onDelete: Restrict)
+  villages       Village[]
+  waterSources   WaterSource[]
+  storageEntries WaterStorageEntry[]
+  waterProblems  WaterProblem[]
+  projects       Project[]
+  importBatches  ImportBatch[]
+  demographics   TambonDemographic[]
+  agriculture    TambonAgriculture[]
+  livestock      TambonLivestock[]
+  facilities     TambonFacility[]
+
+  @@unique([districtId, nameTh])
+  @@index([districtId])
+  @@map("subdistricts")
+}
+
+model Village {
+  id                Int                 @id @default(autoincrement())
+  subdistrictId     Int                 @map("subdistrict_id")
+  mooNo             Int                 @map("moo_no")
+  nameTh            String              @map("name_th")
+  mainWatershedCode String?             @map("main_watershed_code")
+  mainWatershedName String?             @map("main_watershed_name")
+  subWatershedCode  String?             @map("sub_watershed_code")
+  subWatershedName  String?             @map("sub_watershed_name")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+  subdistrict       Subdistrict         @relation(fields: [subdistrictId], references: [id], onDelete: Cascade)
+  waterSources      WaterSource[]
+  storageEntries    WaterStorageEntry[]
+  waterProblems     WaterProblem[]
+  projects          Project[]
+
+  @@unique([subdistrictId, mooNo])
+  @@index([subdistrictId])
+  @@map("villages")
+}
+
+model WaterType {
+  id             Int                 @id @default(autoincrement())
+  nameTh         String              @unique @map("name_th")
+  defaultCkForm  String?             @map("default_ck_form")
+  sortOrder      Int                 @default(0) @map("sort_order")
+  colorHex       String?             @map("color_hex")
+  waterSources   WaterSource[]
+  storageEntries WaterStorageEntry[]
+
+  @@map("water_types")
+}
+
+model ProblemCategory {
+  id            Int            @id @default(autoincrement())
+  nameTh        String         @unique @map("name_th")
+  sortOrder     Int            @default(0) @map("sort_order")
+  colorHex      String?        @map("color_hex")
+  waterProblems WaterProblem[]
+
+  @@map("problem_categories")
+}
+
+model Strategy {
+  id            Int            @id @default(autoincrement())
+  strategyNo    Int?           @unique @map("strategy_no")
+  nameTh        String         @unique @map("name_th")
+  colorHex      String?        @map("color_hex")
+  waterProblems WaterProblem[]
+  projects      Project[]
+
+  @@map("strategies")
+}
+
+// ============================================================
+// LAYER 2: WATER SOURCES & STORAGE ENTRIES (CK003–CK007)
+// ============================================================
+
+model WaterSource {
+  id                Int                              @id @default(autoincrement())
+  ec5Uuid           String?                          @unique @map("ec5_uuid")
+  subdistrictId     Int                              @map("subdistrict_id")
+  villageId         Int?                             @map("village_id")
+  waterTypeId       Int?                             @map("water_type_id")
+  waterTypeRaw      String?                          @map("water_type_raw")
+  subType           String?                          @map("sub_type")
+  mooNo             Int?                             @map("moo_no")
+  villageNameRaw    String?                          @map("village_name_raw")
+  waterName         String                           @map("water_name")
+  widthM            Float?                           @map("width_m")
+  lengthM           Float?                           @map("length_m")
+  depthM            Float?                           @map("depth_m")
+  volumeM3          Float                            @default(0) @map("volume_m3")
+  usage             String?
+  usageDesc         String?                          @map("usage_desc")
+  problemText       String?                          @map("problem_text")
+  lat               Float?
+  lng               Float?
+  geom              Unsupported("geometry(Point,4326)")?
+  sourceCode        String?                          @map("source_code")
+  epicollectProject String?                          @map("epicollect_project")
+  originalImageUrl  String?                          @map("original_image_url")
+  localImagePath    String?                          @map("local_image_path")
+  imageSyncStatus   String                           @default("NONE") @map("image_sync_status")
+  sourceOrigin      String                           @default("CK_EXCEL") @map("source_origin")
+  isManuallyEdited  Boolean                          @default(false) @map("is_manually_edited")
+  deletedAt         DateTime?                        @map("deleted_at")
+  importBatchId     Int?                             @map("import_batch_id")
+  ec5CreatedAt      DateTime?                        @map("ec5_created_at")
+  ec5UploadedAt     DateTime?                        @map("ec5_uploaded_at")
+  createdAt         DateTime                         @default(now()) @map("created_at")
+  updatedAt         DateTime                         @updatedAt @map("updated_at")
+
+  subdistrict    Subdistrict         @relation(fields: [subdistrictId], references: [id], onDelete: Restrict)
+  village        Village?            @relation(fields: [villageId], references: [id], onDelete: SetNull)
+  waterType      WaterType?          @relation(fields: [waterTypeId], references: [id], onDelete: SetNull)
+  importBatch    ImportBatch?        @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  storageEntries WaterStorageEntry[]
+  projects       Project[]
+
+  @@index([subdistrictId])
+  @@index([waterTypeId])
+  @@index([deletedAt])
+  @@map("water_sources")
+}
+
+model WaterStorageEntry {
+  id                      Int       @id @default(autoincrement())
+  waterSourceId           Int?      @map("water_source_id")
+  ec5Uuid                 String?   @map("ec5_uuid")
+  subdistrictId           Int       @map("subdistrict_id")
+  villageId               Int?      @map("village_id")
+  waterTypeId             Int?      @map("water_type_id")
+  waterTypeRaw            String?   @map("water_type_raw")
+  sourceSheet             String?   @map("source_sheet")
+  seqNo                   String?   @map("seq_no")
+  waterName               String?   @map("water_name")
+  workCode                String?   @map("work_code")
+  workCategory            String?   @map("work_category")
+  subType                 String?   @map("sub_type")
+  projectType             String?   @map("project_type")
+  responsibleAgency       String?   @map("responsible_agency")
+  conditionStatus         String?   @map("condition_status")
+  remediationPlan         String?   @map("remediation_plan")
+  mainWatershedCode       String?   @map("main_watershed_code")
+  mainWatershedName       String?   @map("main_watershed_name")
+  subWatershedCode        String?   @map("sub_watershed_code")
+  subWatershedName        String?   @map("sub_watershed_name")
+  widthM                  Float?    @map("width_m")
+  lengthM                 Float?    @map("length_m")
+  depthM                  Float?    @map("depth_m")
+  surfaceAreaRai          Float?    @map("surface_area_rai")
+  storageVolumeM3         Float     @default(0) @map("storage_volume_m3")
+  officialStorageVolumeM3 Float?    @map("official_storage_volume_m3")
+  boreholeDiameterInch    Float?    @map("borehole_diameter_inch")
+  tankCapacityM3          Float?    @map("tank_capacity_m3")
+  rawWaterOrigin          String?   @map("raw_water_origin")
+  flowStatus              String?   @map("flow_status")
+  flowPeriod              String?   @map("flow_period")
+  benefitRai              Float?    @map("benefit_rai")
+  benefitHouseholds       Int?      @map("benefit_households")
+  benefitVillages         String?   @map("benefit_villages")
+  remarks                 String?
+  extraAttributes         Json?     @map("extra_attributes")
+  externalRowHash         String?   @unique @map("external_row_hash")
+  deletedAt               DateTime? @map("deleted_at")
+  importBatchId           Int?      @map("import_batch_id")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+
+  waterSource WaterSource? @relation(fields: [waterSourceId], references: [id], onDelete: SetNull)
+  subdistrict Subdistrict  @relation(fields: [subdistrictId], references: [id], onDelete: Restrict)
+  village     Village?     @relation(fields: [villageId], references: [id], onDelete: SetNull)
+  waterType   WaterType?   @relation(fields: [waterTypeId], references: [id], onDelete: SetNull)
+  importBatch ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  @@index([subdistrictId])
+  @@index([waterTypeId])
+  @@index([waterSourceId])
+  @@index([ec5Uuid])
+  @@index([deletedAt])
+  @@map("water_storage_entries")
+}
+
+// ============================================================
+// LAYER 3: WATER PROBLEMS (CK002) & PROJECT BANK
+// ============================================================
+
+model WaterProblem {
+  id                  Int                              @id @default(autoincrement())
+  subdistrictId       Int                              @map("subdistrict_id")
+  villageId           Int?                             @map("village_id")
+  problemCategoryId   Int?                             @map("problem_category_id")
+  problemCategoryRaw  String                           @map("problem_category_raw")
+  strategyId          Int?                             @map("strategy_id")
+  strategyRaw         String?                          @map("strategy_raw")
+  seqNo               String?                          @map("seq_no")
+  problemAreaDesc     String?                          @map("problem_area_desc")
+  mooNo               Int?                             @map("moo_no")
+  villageNameRaw      String?                          @map("village_name_raw")
+  affectedAreaRai     Float?                           @map("affected_area_rai")
+  affectedHouseholds  Int?                             @map("affected_households")
+  affectedResidential Int?                             @map("affected_residential")
+  affectedCropsRai    Float?                           @map("affected_crops_rai")
+  affectedLivestock   Int?                             @map("affected_livestock")
+  occurrencePeriod    String?                          @map("occurrence_period")
+  durationDays        Int?                             @map("duration_days")
+  durationMonths      Float?                           @map("duration_months")
+  remarks             String?
+  lat                 Float?
+  lng                 Float?
+  geom                Unsupported("geometry(Point,4326)")?
+  externalRowHash     String?                          @unique @map("external_row_hash")
+  deletedAt           DateTime?                        @map("deleted_at")
+  importBatchId       Int?                             @map("import_batch_id")
+  createdAt           DateTime                         @default(now()) @map("created_at")
+  updatedAt           DateTime                         @updatedAt @map("updated_at")
+
+  subdistrict     Subdistrict      @relation(fields: [subdistrictId], references: [id], onDelete: Restrict)
+  village         Village?         @relation(fields: [villageId], references: [id], onDelete: SetNull)
+  problemCategory ProblemCategory? @relation(fields: [problemCategoryId], references: [id], onDelete: SetNull)
+  strategy        Strategy?        @relation(fields: [strategyId], references: [id], onDelete: SetNull)
+  importBatch     ImportBatch?     @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  @@index([subdistrictId])
+  @@index([problemCategoryId])
+  @@index([deletedAt])
+  @@map("water_problems")
+}
+
+model Project {
+  id                Int                              @id @default(autoincrement())
+  subdistrictId     Int                              @map("subdistrict_id")
+  villageId         Int?                             @map("village_id")
+  strategyId        Int?                             @map("strategy_id")
+  strategyRaw       String?                          @map("strategy_raw")
+  waterSourceId     Int?                             @map("water_source_id")
+  seqNo             String?                          @map("seq_no")
+  projectName       String                           @map("project_name")
+  projectDetail     String?                          @map("project_detail")
+  waterSourceName   String?                          @map("water_source_name")
+  villageNo         String?                          @map("village_no")
+  villageNameRaw    String?                          @map("village_name_raw")
+  budgetYear        Int?                             @map("budget_year")
+  budgetAmount      Decimal                          @default(0) @db.Decimal(15, 2) @map("budget_amount")
+  expectedBenefit   String?                          @map("expected_benefit")
+  responsibleAgency String?                          @map("responsible_agency")
+  supportingAgency  String?                          @map("supporting_agency")
+  remarks           String?
+  lat               Float?
+  lng               Float?
+  geom              Unsupported("geometry(Point,4326)")?
+  externalRowHash   String?                          @unique @map("external_row_hash")
+  deletedAt         DateTime?                        @map("deleted_at")
+  importBatchId     Int?                             @map("import_batch_id")
+  createdAt         DateTime                         @default(now()) @map("created_at")
+  updatedAt         DateTime                         @updatedAt @map("updated_at")
+
+  subdistrict Subdistrict  @relation(fields: [subdistrictId], references: [id], onDelete: Restrict)
+  village     Village?     @relation(fields: [villageId], references: [id], onDelete: SetNull)
+  strategy    Strategy?    @relation(fields: [strategyId], references: [id], onDelete: SetNull)
+  waterSource WaterSource? @relation(fields: [waterSourceId], references: [id], onDelete: SetNull)
+  importBatch ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  @@index([subdistrictId])
+  @@index([strategyId])
+  @@index([budgetYear])
+  @@index([deletedAt])
+  @@map("projects")
+}
+
+// ============================================================
+// LAYER 4: TAMBON BASELINE SURVEYS (CK008–CK011)
+// ============================================================
+
+model TambonDemographic {
+  id            Int         @id @default(autoincrement())
+  subdistrictId Int         @map("subdistrict_id")
+  mooNo         Int         @map("moo_no")
+  villageName   String      @map("village_name")
+  households    Int?
+  maleCount     Int?        @map("male_count")
+  femaleCount   Int?        @map("female_count")
+  totalCount    Int?        @map("total_count")
+  remarks       String?
+  importBatchId Int?        @map("import_batch_id")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  subdistrict   Subdistrict @relation(fields: [subdistrictId], references: [id], onDelete: Cascade)
+
+  @@unique([subdistrictId, mooNo])
+  @@map("tambon_demographics")
+}
+
+model TambonAgriculture {
+  id            Int         @id @default(autoincrement())
+  subdistrictId Int         @map("subdistrict_id")
+  mooNo         Int         @map("moo_no")
+  villageName   String      @map("village_name")
+  riceRai       Float?      @map("rice_rai")
+  cassavaRai    Float?      @map("cassava_rai")
+  rubberRai     Float?      @map("rubber_rai")
+  otherCrops    Json?       @map("other_crops")
+  remarks       String?
+  importBatchId Int?        @map("import_batch_id")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  subdistrict   Subdistrict @relation(fields: [subdistrictId], references: [id], onDelete: Cascade)
+
+  @@unique([subdistrictId, mooNo])
+  @@map("tambon_agriculture")
+}
+
+model TambonLivestock {
+  id            Int         @id @default(autoincrement())
+  subdistrictId Int         @map("subdistrict_id")
+  mooNo         Int         @map("moo_no")
+  villageName   String      @map("village_name")
+  chicken       Int?
+  duck          Int?
+  pig           Int?
+  buffalo       Int?
+  cattle        Int?
+  goat          Int?
+  otherAnimals  Json?       @map("other_animals")
+  remarks       String?
+  importBatchId Int?        @map("import_batch_id")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  subdistrict   Subdistrict @relation(fields: [subdistrictId], references: [id], onDelete: Cascade)
+
+  @@unique([subdistrictId, mooNo])
+  @@map("tambon_livestock")
+}
+
+model TambonFacility {
+  id              Int                              @id @default(autoincrement())
+  subdistrictId   Int                              @map("subdistrict_id")
+  seqNo           String?                          @map("seq_no")
+  name            String
+  facilityType    String?                          @map("facility_type")
+  staffCount      Int?                             @map("staff_count")
+  mooNo           Int?                             @map("moo_no")
+  villageName     String?                          @map("village_name")
+  lat             Float?
+  lng             Float?
+  geom            Unsupported("geometry(Point,4326)")?
+  remarks         String?
+  externalRowHash String?                          @unique @map("external_row_hash")
+  importBatchId   Int?                             @map("import_batch_id")
+  updatedAt       DateTime                         @updatedAt @map("updated_at")
+  subdistrict     Subdistrict                      @relation(fields: [subdistrictId], references: [id], onDelete: Cascade)
+
+  @@index([subdistrictId])
+  @@map("tambon_facilities")
+}
+
+// ============================================================
+// LAYER 5: MIGRATION AUDIT & ISSUE TRACKING
+// ============================================================
+
+model ImportBatch {
+  id            Int                 @id @default(autoincrement())
+  sourceType    String              @map("source_type")
+  fileName      String              @map("file_name")
+  fileHash      String?             @map("file_hash")
+  subdistrictId Int?                @map("subdistrict_id")
+  mode          String              @default("COMMIT")
+  status        String              @default("SUCCESS")
+  statsJson     Json?               @map("stats_json")
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  subdistrict    Subdistrict?        @relation(fields: [subdistrictId], references: [id], onDelete: SetNull)
+  issues         ImportIssue[]
+  waterSources   WaterSource[]
+  storageEntries WaterStorageEntry[]
+  waterProblems  WaterProblem[]
+  projects       Project[]
+
+  @@index([sourceType])
+  @@index([createdAt])
+  @@map("import_batches")
+}
+
+model ImportIssue {
+  id        Int         @id @default(autoincrement())
+  batchId   Int         @map("batch_id")
+  sheetName String      @map("sheet_name")
+  rowNumber Int?        @map("row_number")
+  severity  String      @default("WARNING")
+  fieldName String?     @map("field_name")
+  rawValue  String?     @map("raw_value")
+  message   String
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@map("import_issues")
+}

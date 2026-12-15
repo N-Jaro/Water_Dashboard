@@ -26,3 +26,8 @@ dist-ssr
 .env
 .env.local
 .env.*.local
+
+# Raw survey Excel files & local runtime data
+old_data/
+data/
+backups/
