@@ -190,32 +190,51 @@ export default function MapExplorer({
     const { choroplethMode: mode, showSources: sWs, showProblems: sProb, showProjects: sProj } =
       stateRef.current;
 
-    // 1. Choropleth Tambon Boundaries
+    // 1. Choropleth Tambon Boundaries (ALWAYS kept underneath cluster & point layers)
     const bData = boundariesRef.current;
     if (bData) {
+      const firstOverlayLayer = map.getLayer(WS_CLUSTER)
+        ? WS_CLUSTER
+        : map.getLayer(WS_POINT)
+          ? WS_POINT
+          : map.getLayer(PROB_POINT)
+            ? PROB_POINT
+            : map.getLayer(PROJ_POINT)
+              ? PROJ_POINT
+              : undefined;
       const src = map.getSource(CHORO_SRC) as maplibregl.GeoJSONSource | undefined;
       if (src) {
         src.setData(bData);
       } else {
         map.addSource(CHORO_SRC, { type: "geojson", data: bData });
-        map.addLayer({
-          id: CHORO_FILL,
-          type: "fill",
-          source: CHORO_SRC,
-          paint: {
-            "fill-color": getChoroplethFillPaint(mode),
-            "fill-opacity": mode === "outline" ? 0.08 : 0.45,
+        map.addLayer(
+          {
+            id: CHORO_FILL,
+            type: "fill",
+            source: CHORO_SRC,
+            paint: {
+              "fill-color": getChoroplethFillPaint(mode),
+              "fill-opacity": mode === "outline" ? 0.08 : 0.45,
+            },
           },
-        });
-        map.addLayer({
-          id: CHORO_LINE,
-          type: "line",
-          source: CHORO_SRC,
-          paint: {
-            "line-color": mode === "outline" ? "#F59E0B" : "#FFFFFF",
-            "line-width": 1.6,
+          firstOverlayLayer,
+        );
+        map.addLayer(
+          {
+            id: CHORO_LINE,
+            type: "line",
+            source: CHORO_SRC,
+            paint: {
+              "line-color": mode === "outline" ? "#F59E0B" : "#FFFFFF",
+              "line-width": 1.6,
+            },
           },
-        });
+          firstOverlayLayer,
+        );
+      }
+      if (firstOverlayLayer) {
+        if (map.getLayer(CHORO_FILL)) map.moveLayer(CHORO_FILL, firstOverlayLayer);
+        if (map.getLayer(CHORO_LINE)) map.moveLayer(CHORO_LINE, firstOverlayLayer);
       }
       if (map.getLayer(CHORO_FILL)) {
         map.setPaintProperty(CHORO_FILL, "fill-color", getChoroplethFillPaint(mode));

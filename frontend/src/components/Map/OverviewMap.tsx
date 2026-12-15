@@ -134,9 +134,14 @@ export default function OverviewMap({
   const applyLayers = (map: maplibregl.Map, shouldFit = true) => {
     if (!styleReadyRef.current) return;
 
-    // 1. Tambon Boundaries
+    // 1. Tambon Boundaries (ALWAYS kept underneath cluster & point layers)
     const bData = boundaryDataRef.current;
     if (bData) {
+      const firstOverlayLayer = map.getLayer(TAMBON_CLUSTER_CIRCLE)
+        ? TAMBON_CLUSTER_CIRCLE
+        : map.getLayer(POINT_LAYER)
+          ? POINT_LAYER
+          : undefined;
       const existingBoundary = map.getSource(BOUNDARY_SOURCE) as
         | maplibregl.GeoJSONSource
         | undefined;
@@ -144,24 +149,34 @@ export default function OverviewMap({
         existingBoundary.setData(bData);
       } else {
         map.addSource(BOUNDARY_SOURCE, { type: "geojson", data: bData });
-        map.addLayer({
-          id: BOUNDARY_FILL,
-          type: "fill",
-          source: BOUNDARY_SOURCE,
-          paint: {
-            "fill-color": "#0EA5E9",
-            "fill-opacity": 0.08,
+        map.addLayer(
+          {
+            id: BOUNDARY_FILL,
+            type: "fill",
+            source: BOUNDARY_SOURCE,
+            paint: {
+              "fill-color": "#0EA5E9",
+              "fill-opacity": 0.08,
+            },
           },
-        });
-        map.addLayer({
-          id: BOUNDARY_LINE,
-          type: "line",
-          source: BOUNDARY_SOURCE,
-          paint: {
-            "line-color": "#F59E0B",
-            "line-width": 1.6,
+          firstOverlayLayer,
+        );
+        map.addLayer(
+          {
+            id: BOUNDARY_LINE,
+            type: "line",
+            source: BOUNDARY_SOURCE,
+            paint: {
+              "line-color": "#F59E0B",
+              "line-width": 1.6,
+            },
           },
-        });
+          firstOverlayLayer,
+        );
+      }
+      if (firstOverlayLayer) {
+        if (map.getLayer(BOUNDARY_FILL)) map.moveLayer(BOUNDARY_FILL, firstOverlayLayer);
+        if (map.getLayer(BOUNDARY_LINE)) map.moveLayer(BOUNDARY_LINE, firstOverlayLayer);
       }
     }
 
