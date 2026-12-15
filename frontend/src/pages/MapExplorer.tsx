@@ -81,7 +81,9 @@ export default function MapExplorer({
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const styleReadyRef = useRef(false);
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : true,
+  );
   const [basemap, setBasemap] = useState<BasemapMode>("satellite");
   const [isZoomedIn, setIsZoomedIn] = useState(false);
   const [choroplethMode, setChoroplethMode] = useState<ChoroplethMode>("storage");
@@ -630,6 +632,14 @@ export default function MapExplorer({
     }
   }, [choroplethMode, showSources, showProblems, showProjects]);
 
+  // Resize MapLibre canvas when desktop sidebar toggles
+  useEffect(() => {
+    const t = setTimeout(() => {
+      mapRef.current?.resize();
+    }, 220);
+    return () => clearTimeout(t);
+  }, [sidebarOpen]);
+
   const switchBasemap = (mode: BasemapMode) => {
     if (mode === basemap || !mapRef.current) return;
     setBasemap(mode);
@@ -652,12 +662,22 @@ export default function MapExplorer({
   };
 
   return (
-    <div className="relative h-[calc(100vh-64px)] w-full flex overflow-hidden bg-slate-100">
-      {/* Collapsible Left GIS Sidebar */}
+    <div className="relative h-[calc(100dvh-64px)] w-full flex overflow-hidden bg-slate-100">
+      {/* Mobile Backdrop when GIS sidebar is open */}
+      {sidebarOpen && (
+        <div
+          className="lg:hidden fixed inset-0 top-16 z-20 bg-slate-900/30 backdrop-blur-[1px]"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Collapsible Left GIS Sidebar (Overlay on mobile, docked on desktop) */}
       <aside
         className={`${
-          sidebarOpen ? "w-80 border-r" : "w-0"
-        } bg-white border-slate-200 transition-all duration-200 overflow-hidden flex flex-col shrink-0 z-20`}
+          sidebarOpen
+            ? "w-80 max-w-[85vw] border-r translate-x-0"
+            : "w-0 -translate-x-full lg:translate-x-0"
+        } fixed lg:static top-16 bottom-0 left-0 bg-white border-slate-200 transition-all duration-200 overflow-hidden flex flex-col shrink-0 z-30 lg:z-20 shadow-2xl lg:shadow-none`}
       >
         <div className="p-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
