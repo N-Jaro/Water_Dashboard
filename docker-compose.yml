@@ -37,6 +37,9 @@ services:
       IMPORTS_DIR: ${IMPORTS_DIR:-/data/imports}
       LEGACY_SUPABASE_URL: ${LEGACY_SUPABASE_URL:-}
       LEGACY_SUPABASE_KEY: ${LEGACY_SUPABASE_KEY:-}
+      JWT_SECRET: ${JWT_SECRET:-water_dashboard_jwt_secret_change_me}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-water2026!}
       TZ: Asia/Bangkok
     volumes:
       - media_data:/data/media

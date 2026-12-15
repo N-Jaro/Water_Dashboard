@@ -74,3 +74,26 @@ All notable architecture decisions, infrastructure changes, and milestones for t
 - Commit และ Push โค้ดสาขา `revamp/v2` ขึ้น GitHub (`https://github.com/N-Jaro/Water_Dashboard`)
 - นำเข้าข้อมูลจริงเพิ่มเติมจาก Supabase (`import:supabase`) หรือโฟลเดอร์ไฟล์ Excel ทุกตำบล (`import:ck`)
 - ตั้งค่า Cron สำรองข้อมูลอัตโนมัติรายวันด้วย `infra/scripts/backup.sh` และตั้งค่า HTTPS/Domain เมื่อพร้อมเปิดใช้งานจริง
+
+
+---
+
+## [2026-12-16] — v2.1 Full UX/UI Revamp, GIS Explorer, Tambon Fact Sheets & Admin Portal
+
+### Completed / ดำเนินการแล้ว
+- **Clean Civic-Tech Light Design System (`IBM Plex Sans Thai` + `lucide-react`):**
+  - ออกแบบระบบสีและ Typography ใหม่ด้วยพื้นหลังสีขาว/เทาอ่อน (`slate-50`), หัวข้อสีน้ำเงินกรมท่า (`#0B3954`), เส้นขอบบางคมชัด (`1px solid #E2E8F0`), ตัวเลขแบบ `tabular-nums`, และเปลี่ยนมาใช้ไอคอนเวกเตอร์ `lucide-react` ทั้งระบบ
+  - ปรับปรุงแถบนำทางด้านบน (`AppHeader.tsx`) ให้กระชับ (`64px`), รองรับมือถือ, และผูกตัวกรองพื้นที่กับ **URL Query Parameters** (`?province=...&district=...&subdistrict=...&type=...`) เพื่อให้แชร์ลิงก์หรือรีเฟรชหน้าเว็บได้โดยไม่หลุดตัวกรอง
+- **Executive Overview Dashboard (`/`) & Project Bank (`/water-management`):**
+  - เพิ่มการ์ด KPI 4 ช่อง (แหล่งน้ำทั้งหมด + % GPS, ปริมาณกักเก็บน้ำรวม, จุดปัญหาด้านน้ำ + ครัวเรือนกระทบ, ธนาคารโครงการ + งบประมาณ)
+  - เพิ่ม **Slide-over Detail Drawer** (`WaterSourceDrawer.tsx`, `ProjectDetailDrawer.tsx`) พร้อมขยายภาพเต็มจอ (Lightbox), ลิงก์นำทาง Google Maps, ข้อมูลเชิงลึกจาก CK003–CK007, และรายการโครงการในตำบลเดียวกัน
+  - เพิ่ม **Interactive Cross-Filtering** บนกราฟประเภทแหล่งน้ำ/ยุทธศาสตร์/ปีงบประมาณ, ตารางค้นหาและเรียงลำดับได้ (`WaterSourcesTable.tsx`), ปุ่มส่งออก **Excel (`.xlsx`) และ CSV** ฝั่งเซิร์ฟเวอร์ (`/api/v1/export/*`)
+  - อัปเกรดหน้าธนาคารโครงการให้สลับดูยุทธศาสตร์แบบ **จำนวนโครงการ vs. งบประมาณ**, เพิ่มกราฟงบประมาณรายปีงบประมาณ, และจัดอันดับหน่วยงานรับผิดชอบหลัก (Top Agencies)
+- **Full-Screen GIS Explorer (`/map`):**
+  - สร้างพื้นที่ทำงานแผนที่เต็มหน้าจอพร้อมแถบควบคุมชั้นข้อมูลแบบพับเก็บได้: เปิด/ปิด **แหล่งน้ำ**, **จุดปัญหาด้านน้ำ (CK002)**, **ธนาคารโครงการ**, และ **Choropleth Heatmap รายตำบล** (ปริมาณกักเก็บ / จำนวนปัญหา / งบประมาณโครงการ) พร้อมคลิกพื้นที่ตำบลเพื่อเปิดรายงานสรุป 1 หน้า
+- **Tambon Directory & Printable Fact Sheet (`/tambon` & `/tambon/:id`):**
+  - หน้าเปรียบเทียบและจัดอันดับทุกตำบลตามความจุกักเก็บ จุดปัญหา และงบประมาณโครงการ
+  - หน้ารายงานสรุประดับตำบล 1 หน้า (แผนที่รวม, 6 KPI, กราฟ, ตารางรายหมู่บ้านพร้อมข้อมูลพื้นฐาน CK008–CK009, บัญชีโครงการและปัญหา) พร้อมปุ่ม **พิมพ์รายงาน / บันทึก PDF (`@media print`)**
+- **Admin Portal (`/admin`) & Staff Authentication:**
+  - เพิ่มตาราง `users` (`20261216000000_add_users`), ระบบยืนยันตัวตน HMAC-SHA256 JWT (`/api/v1/auth/login`), และสร้างบัญชีผู้ดูแลเริ่มต้นจาก `.env` (`ADMIN_USERNAME` / `ADMIN_PASSWORD`)
+  - พัฒนาเครื่องมือจัดการข้อมูลครบวงจรผ่านเว็บ: **นำเข้าไฟล์ Excel CK แบบ Dry-Run / Commit**, **CRUD แหล่งน้ำและโครงการพร้อมอัปโหลดภาพถ่ายเก็บในเซิร์ฟเวอร์**, **ประวัติการนำเข้า (`import_batches`)**, และ **หน้าตรวจสอบคุณภาพข้อมูล (Data Quality Monitor)** สำหรับแก้รายการที่ขาด GPS หรือลิงก์รูปภาพผิดพลาด

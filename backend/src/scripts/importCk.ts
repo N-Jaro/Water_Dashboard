@@ -108,11 +108,31 @@ function parseDateSafe(raw: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-async function importWorkbook(
+export interface ImportWorkbookResult {
+  fileName: string;
+  templateVariant: string;
+  mode: "DRY-RUN" | "COMMIT";
+  province: string;
+  district: string;
+  subdistrict: string;
+  parsed: {
+    waterSources: number;
+    storageEntries: number;
+    problems: number;
+    projects: number;
+    villages: number;
+  };
+  ckCounts: Record<string, number>;
+  stats: Record<string, number>;
+  batchId?: number;
+  issues: IssueRecord[];
+}
+
+export async function importWorkbook(
   filePath: string,
-  options: { commit: boolean; force: boolean; includeBaselines: boolean },
-) {
-  const fileName = path.basename(filePath);
+  options: { commit: boolean; force: boolean; includeBaselines: boolean; displayFileName?: string },
+): Promise<ImportWorkbookResult> {
+  const fileName = options.displayFileName || path.basename(filePath);
   const fileBuf = fs.readFileSync(filePath);
   const fileHash = crypto.createHash("sha256").update(fileBuf).digest("hex");
 
@@ -762,13 +782,34 @@ async function importWorkbook(
   console.log(`   CK Breakdown:`, ckCounts);
 
   if (!options.commit) {
-    console.log(`   Warnings: ${issues.filter((i) => i.severity === "WARNING").length}, Errors: ${issues.filter((i) => i.severity === "ERROR").length}`);
+    stats.warnings = issues.filter((i) => i.severity === "WARNING").length;
+    stats.errors = issues.filter((i) => i.severity === "ERROR").length;
+    console.log(`   Warnings: ${stats.warnings}, Errors: ${stats.errors}`);
     for (const iss of issues.slice(0, 10)) {
       console.log(`     [${iss.severity}] ${iss.sheetName}${iss.rowNumber ? `#${iss.rowNumber}` : ""}: ${iss.message}`);
     }
     console.log(`   ℹ️  Dry-run complete (no DB changes made). Pass --commit to write to PostgreSQL.`);
-    return;
+    return {
+      fileName,
+      templateVariant,
+      mode: "DRY-RUN",
+      province: defaultLoc.province,
+      district: defaultLoc.district,
+      subdistrict: defaultLoc.subdistrict,
+      parsed: {
+        waterSources: parsedWaterSources.length,
+        storageEntries: parsedStorage.length,
+        problems: parsedProblems.length,
+        projects: parsedProjects.length,
+        villages: parsedVillages.length,
+      },
+      ckCounts,
+      stats,
+      issues: issues.slice(0, 100),
+    };
   }
+
+  let committedBatchId: number | undefined;
 
   // Build map of storage volume by ec5_uuid so water_sources.volume_m3 stays synced
   const storageVolByUuid = new Map<string, number>();
@@ -798,6 +839,7 @@ async function importWorkbook(
           status: "SUCCESS",
         },
       });
+      committedBatchId = batch.id;
 
       // Upsert villages from รหัสลุ่มน้ำ
       for (const v of parsedVillages) {
@@ -1348,6 +1390,25 @@ async function importWorkbook(
   );
 
   console.log(`   ✅ Committed successfully:`, stats);
+  return {
+    fileName,
+    templateVariant,
+    mode: "COMMIT",
+    province: defaultLoc.province,
+    district: defaultLoc.district,
+    subdistrict: defaultLoc.subdistrict,
+    parsed: {
+      waterSources: parsedWaterSources.length,
+      storageEntries: parsedStorage.length,
+      problems: parsedProblems.length,
+      projects: parsedProjects.length,
+      villages: parsedVillages.length,
+    },
+    ckCounts,
+    stats,
+    batchId: committedBatchId,
+    issues: issues.slice(0, 100),
+  };
 }
 
 function collectXlsxFiles(targetPath: string): string[] {
@@ -1421,9 +1482,15 @@ async function main() {
   }
 }
 
-main()
-  .catch((err) => {
-    console.error("❌ CK import failed:", err);
-    process.exit(1);
-  })
-  .finally(() => prisma.$disconnect());
+const isDirectRun =
+  typeof process.argv[1] === "string" &&
+  /importCk\.(ts|js)$/i.test(process.argv[1]);
+
+if (isDirectRun) {
+  main()
+    .catch((err) => {
+      console.error("❌ CK import failed:", err);
+      process.exit(1);
+    })
+    .finally(() => prisma.$disconnect());
+}

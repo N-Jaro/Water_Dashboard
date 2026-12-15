@@ -13,6 +13,8 @@ const projectFilterSchema = z.object({
 });
 
 const projectListSchema = projectFilterSchema.extend({
+  sortBy: z.enum(["year", "budget", "name", "id"]).optional().default("year"),
+  sortOrder: z.enum(["asc", "desc"]).optional().default("desc"),
   page: z.coerce.number().int().min(1).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(200).optional().default(10),
 });
@@ -62,6 +64,13 @@ export async function projectRoutes(app: FastifyInstance) {
     const query = projectListSchema.parse(req.query);
     const where = buildProjectWhere(query);
 
+    const orderByMap: Record<string, Prisma.ProjectOrderByWithRelationInput> = {
+      year: { budgetYear: query.sortOrder },
+      budget: { budgetAmount: query.sortOrder },
+      name: { projectName: query.sortOrder },
+      id: { id: query.sortOrder },
+    };
+
     const [total, rows] = await Promise.all([
       prisma.project.count({ where }),
       prisma.project.findMany({
@@ -71,6 +80,7 @@ export async function projectRoutes(app: FastifyInstance) {
           village: { select: { mooNo: true, nameTh: true } },
           subdistrict: {
             select: {
+              id: true,
               nameTh: true,
               district: {
                 select: {
@@ -81,7 +91,7 @@ export async function projectRoutes(app: FastifyInstance) {
             },
           },
         },
-        orderBy: [{ budgetYear: "desc" }, { id: "asc" }],
+        orderBy: [orderByMap[query.sortBy] ?? { budgetYear: "desc" }, { id: "asc" }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
       }),
@@ -93,6 +103,7 @@ export async function projectRoutes(app: FastifyInstance) {
       pageSize: query.pageSize,
       items: rows.map((p) => ({
         id: p.id,
+        subdistrictId: p.subdistrict.id,
         province: p.subdistrict.district.province.nameTh,
         district: p.subdistrict.district.nameTh,
         subdistrict: p.subdistrict.nameTh,
@@ -125,7 +136,10 @@ export async function projectRoutes(app: FastifyInstance) {
       prisma.project.findMany({
         where,
         select: {
+          subdistrictId: true,
+          budgetYear: true,
           budgetAmount: true,
+          responsibleAgency: true,
           strategyRaw: true,
           strategy: { select: { nameTh: true } },
         },
@@ -148,14 +162,41 @@ export async function projectRoutes(app: FastifyInstance) {
     const projectCount = rows.length;
     let totalBudget = 0;
     const byStrategy: Record<string, number> = {};
+    const byStrategyBudget: Record<string, number> = {};
+    const byYearMap = new Map<number, { count: number; budget: number }>();
+    const byAgencyMap = new Map<string, { count: number; budget: number }>();
+    const tambonIds = new Set<number>();
 
     for (const r of rows) {
-      totalBudget += Number(r.budgetAmount ?? 0);
+      const amt = Number(r.budgetAmount ?? 0);
+      totalBudget += amt;
+      tambonIds.add(r.subdistrictId);
       const stName = (r.strategy?.nameTh ?? r.strategyRaw ?? "").trim();
       if (stName) {
         byStrategy[stName] = (byStrategy[stName] || 0) + 1;
+        byStrategyBudget[stName] = (byStrategyBudget[stName] || 0) + amt;
       }
+      if (r.budgetYear && r.budgetYear > 0) {
+        const cur = byYearMap.get(r.budgetYear) ?? { count: 0, budget: 0 };
+        cur.count += 1;
+        cur.budget += amt;
+        byYearMap.set(r.budgetYear, cur);
+      }
+      const agency = (r.responsibleAgency ?? "").trim() || "ไม่ระบุหน่วยงาน";
+      const curA = byAgencyMap.get(agency) ?? { count: 0, budget: 0 };
+      curA.count += 1;
+      curA.budget += amt;
+      byAgencyMap.set(agency, curA);
     }
+
+    const byYear = Array.from(byYearMap.entries())
+      .map(([year, v]) => ({ year, count: v.count, budget: v.budget }))
+      .sort((a, b) => a.year - b.year);
+
+    const byAgency = Array.from(byAgencyMap.entries())
+      .map(([agency, v]) => ({ agency, count: v.count, budget: v.budget }))
+      .sort((a, b) => b.budget - a.budget || b.count - a.count)
+      .slice(0, 10);
 
     const availableStrategies = Array.from(
       new Set(
@@ -168,7 +209,11 @@ export async function projectRoutes(app: FastifyInstance) {
     return {
       projectCount,
       totalBudget,
+      tambonCount: tambonIds.size,
       byStrategy,
+      byStrategyBudget,
+      byYear,
+      byAgency,
       years: distinctYears.map((y) => String(y.budgetYear)).filter(Boolean),
       strategies: availableStrategies,
     };

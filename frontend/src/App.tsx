@@ -1,8 +1,17 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { useEffect, useState } from "react";
-import "./App.css";
+import { useCallback, useEffect, useState } from "react";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  useSearchParams,
+} from "react-router-dom";
+import AppHeader from "./components/Layout/AppHeader";
 import Dashboard from "./pages/Dashboard";
+import MapExplorer from "./pages/MapExplorer";
 import WaterManagement from "./pages/WaterManagement";
+import TambonDirectory from "./pages/TambonDirectory";
+import TambonFactSheet from "./pages/TambonFactSheet";
+import AdminPortal from "./pages/AdminPortal";
 import type { SelectedFilter } from "./types/Filter";
 import type { WaterSource } from "./types/Water";
 import {
@@ -15,7 +24,14 @@ import {
 
 const EMPTY_KPI: DashboardSummaryResponse = {
   totalWaterSource: 0,
+  mappedWaterSources: 0,
   totalStorage: 0,
+  totalProblems: 0,
+  totalAffectedHouseholds: 0,
+  totalAffectedRai: 0,
+  totalProjects: 0,
+  totalBudget: 0,
+  selectedSubdistrictId: null,
   storageByType: {},
   countByType: {},
   utilization: {},
@@ -36,22 +52,39 @@ const EMPTY_FILTER_OPTIONS: FilterOptionsResponse = {
   strategies: [],
 };
 
-function App() {
-  const [filter, setFilter] = useState<SelectedFilter>({
-    province: "",
-    district: "",
-    subdistrict: "",
-    type: "",
-  });
+function AppContent() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const [filterOptions, setFilterOptions] = useState<FilterOptionsResponse>(EMPTY_FILTER_OPTIONS);
+  // URL-synced global geographic & water-type filter
+  const filter: SelectedFilter = {
+    province: searchParams.get("province") || "",
+    district: searchParams.get("district") || "",
+    subdistrict: searchParams.get("subdistrict") || "",
+    type: searchParams.get("type") || "",
+  };
+
+  const setFilter = useCallback(
+    (next: SelectedFilter) => {
+      const sp = new URLSearchParams();
+      if (next.province) sp.set("province", next.province);
+      if (next.district) sp.set("district", next.district);
+      if (next.subdistrict) sp.set("subdistrict", next.subdistrict);
+      if (next.type) sp.set("type", next.type);
+      setSearchParams(sp, { replace: true });
+    },
+    [setSearchParams],
+  );
+
+  const [filterOptions, setFilterOptions] =
+    useState<FilterOptionsResponse>(EMPTY_FILTER_OPTIONS);
   const [kpi, setKpi] = useState<DashboardSummaryResponse>(EMPTY_KPI);
   const [waterData, setWaterData] = useState<WaterSource[]>([]);
   const [selectedWater, setSelectedWater] = useState<WaterSource | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Load cascading filter options whenever geographic selection changes
+  // Load cascading filter options
   useEffect(() => {
     const controller = new AbortController();
     fetchFilters(
@@ -64,15 +97,12 @@ function App() {
     )
       .then(setFilterOptions)
       .catch((err) => {
-        if (err.name !== "AbortError") {
-          console.error("Failed to load filter options:", err);
-        }
+        if (err.name !== "AbortError") console.error(err);
       });
-
     return () => controller.abort();
-  }, [filter.province, filter.district, filter.subdistrict]);
+  }, [filter.province, filter.district, filter.subdistrict, reloadTick]);
 
-  // Load KPI summary and map/photo water sources from backend API
+  // Load dashboard summary & map water sources
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -85,25 +115,34 @@ function App() {
       .then(([summary, mapItems]) => {
         setKpi(summary);
         setWaterData(mapItems);
-        setSelectedWater(mapItems.length > 0 ? mapItems[0] : null);
+        setSelectedWater((prev) =>
+          prev && mapItems.some((m) => m.id === prev.id)
+            ? prev
+            : mapItems[0] ?? null,
+        );
       })
       .catch((err) => {
         if (err.name !== "AbortError") {
-          console.error("Failed to load dashboard data:", err);
+          console.error(err);
           setError("ไม่สามารถเชื่อมต่อฐานข้อมูลได้ กรุณาลองใหม่อีกครั้ง");
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
+        if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => controller.abort();
-  }, [filter]);
+  }, [
+    filter.province,
+    filter.district,
+    filter.subdistrict,
+    filter.type,
+    reloadTick,
+  ]);
 
   return (
-    <BrowserRouter>
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <AppHeader />
       <Routes>
         <Route
           path="/"
@@ -121,7 +160,17 @@ function App() {
             />
           }
         />
-
+        <Route
+          path="/map"
+          element={
+            <MapExplorer
+              filter={filter}
+              setFilter={setFilter}
+              filterOptions={filterOptions}
+              waterData={waterData}
+            />
+          }
+        />
         <Route
           path="/water-management"
           element={
@@ -132,9 +181,45 @@ function App() {
             />
           }
         />
+        <Route
+          path="/projects"
+          element={
+            <WaterManagement
+              filter={filter}
+              setFilter={setFilter}
+              filterOptions={filterOptions}
+            />
+          }
+        />
+        <Route
+          path="/tambon"
+          element={
+            <TambonDirectory
+              filter={filter}
+              setFilter={setFilter}
+              filterOptions={filterOptions}
+            />
+          }
+        />
+        <Route path="/tambon/:id" element={<TambonFactSheet />} />
+        <Route
+          path="/admin"
+          element={
+            <AdminPortal
+              filterOptions={filterOptions}
+              onDataMutated={() => setReloadTick((n) => n + 1)}
+            />
+          }
+        />
       </Routes>
-    </BrowserRouter>
+    </div>
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppContent />
+    </BrowserRouter>
+  );
+}

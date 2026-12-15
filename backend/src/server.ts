@@ -1,11 +1,16 @@
 import "dotenv/config";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
 import { ZodError } from "zod";
 import { prisma } from "./lib/prisma.js";
+import { ensureDefaultAdmin } from "./lib/auth.js";
 import { healthRoutes } from "./routes/health.js";
 import { dashboardRoutes } from "./routes/dashboard.js";
 import { projectRoutes } from "./routes/projects.js";
+import { tambonRoutes } from "./routes/tambons.js";
+import { exportRoutes } from "./routes/export.js";
+import { adminRoutes } from "./routes/admin.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -18,6 +23,12 @@ const app = Fastify({
 
 await app.register(cors, {
   origin: true,
+});
+
+await app.register(multipart, {
+  limits: {
+    fileSize: 45 * 1024 * 1024, // 45 MB for CK workbooks & high-res photos
+  },
 });
 
 app.setErrorHandler((error, _request, reply) => {
@@ -42,6 +53,11 @@ app.setErrorHandler((error, _request, reply) => {
 await app.register(healthRoutes);
 await app.register(dashboardRoutes);
 await app.register(projectRoutes);
+await app.register(tambonRoutes);
+await app.register(exportRoutes);
+await app.register(adminRoutes);
+
+await ensureDefaultAdmin();
 
 const shutdown = async () => {
   app.log.info("Shutting down API server...");

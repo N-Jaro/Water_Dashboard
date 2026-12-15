@@ -1,6 +1,7 @@
 import type { StyleSpecification } from "maplibre-gl";
 
 export type BasemapType = "Satellite" | "Streets";
+export type BasemapMode = "satellite" | "streets";
 
 const MAPTILER_KEY = (import.meta.env.VITE_MAPTILER_KEY || "").trim();
 const OPEN_GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
@@ -45,11 +46,14 @@ const FREE_STREETS_STYLE: StyleSpecification = {
   layers: [{ id: "osm-layer", type: "raster", source: "osm" }],
 };
 
-export function getBasemapStyle(type: BasemapType): string | StyleSpecification {
+export function getBasemapStyle(
+  type: BasemapType | BasemapMode,
+): string | StyleSpecification {
+  const isSatellite = type.toLowerCase() === "satellite";
   if (MAPTILER_KEY) {
-    return type === "Satellite"
+    return isSatellite
       ? `https://api.maptiler.com/maps/hybrid/style.json?key=${MAPTILER_KEY}`
       : `https://api.maptiler.com/maps/streets-v2/style.json?key=${MAPTILER_KEY}`;
   }
-  return type === "Satellite" ? FREE_SATELLITE_STYLE : FREE_STREETS_STYLE;
+  return isSatellite ? FREE_SATELLITE_STYLE : FREE_STREETS_STYLE;
 }

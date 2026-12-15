@@ -1,5 +1,6 @@
 export interface WaterSource {
   id?: number;
+  subdistrictId?: number;
   ec5_uuid: string;
 
   province: string;

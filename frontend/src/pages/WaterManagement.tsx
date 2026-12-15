@@ -1,58 +1,87 @@
 import { useEffect, useState } from "react";
-import { Modal } from "antd";
-import BudgetYearFilter from "../components/FilterBar/BudgetYearFilter";
-import Header from "../components/Header/Header";
-import type { SelectedFilter } from "../types/Filter";
-import StrategyChart from "../components/Charts/StrategyChart";
-import strategyImg from "../assets/strategy.png";
-import projectDetailImg from "../assets/project.png";
-import ProjectTable from "../components/Table/ProjectTable";
-import StrategyFilter from "../components/FilterBar/StrategyFilter";
-import FilterBar from "../components/FilterBar/FilterBar";
+import {
+  FolderKanban,
+  Wallet,
+  Calculator,
+  MapPin,
+  Search,
+  Download,
+  Calendar,
+  Target,
+  Building2,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+} from "lucide-react";
+import GlobalFilterBar from "../components/FilterBar/GlobalFilterBar";
 import ProjectMap from "../components/Map/ProjectMap";
+import ProjectDetailDrawer from "../components/Drawer/ProjectDetailDrawer";
+import {
+  StrategyBreakdownChart,
+  BudgetByYearChart,
+} from "../components/Charts/ModernCharts";
+import type { SelectedFilter } from "../types/Filter";
 import {
   fetchProjectsForMap,
   fetchProjectsPage,
   fetchProjectsSummary,
+  getProjectsExportUrl,
   type FilterOptionsResponse,
   type ProjectItem,
   type ProjectSummaryResponse,
 } from "../services/apiService";
+import {
+  formatCompactBudget,
+  formatNumber,
+  shortStrategyName,
+} from "../lib/format";
 
 interface WaterManagementProps {
   filter: SelectedFilter;
-  setFilter: React.Dispatch<React.SetStateAction<SelectedFilter>>;
+  setFilter: (next: SelectedFilter) => void;
   filterOptions: FilterOptionsResponse;
 }
 
 const EMPTY_SUMMARY: ProjectSummaryResponse = {
   projectCount: 0,
   totalBudget: 0,
+  tambonCount: 0,
   byStrategy: {},
+  byStrategyBudget: {},
+  byYear: [],
+  byAgency: [],
   years: [],
   strategies: [],
 };
 
-const WaterManagement = ({
+export default function WaterManagement({
   filter,
   setFilter,
   filterOptions,
-}: WaterManagementProps) => {
+}: WaterManagementProps) {
   const [summary, setSummary] = useState<ProjectSummaryResponse>(EMPTY_SUMMARY);
   const [mapProjects, setMapProjects] = useState<ProjectItem[]>([]);
   const [tableProjects, setTableProjects] = useState<ProjectItem[]>([]);
   const [tableTotal, setTableTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [sortBy, setSortBy] = useState<"year" | "budget" | "name">("budget");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [loading, setLoading] = useState(false);
 
   const [selectedYear, setSelectedYear] = useState("");
-  const [searchText, setSearchText] = useState("");
   const [selectedStrategy, setSelectedStrategy] = useState("");
-  const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [strategyMetric, setStrategyMetric] = useState<"count" | "budget">("count");
+  const [drawerProject, setDrawerProject] = useState<ProjectItem | null>(null);
 
-  // Reset pagination when any filter changes
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchText.trim()), 280);
+    return () => clearTimeout(t);
+  }, [searchText]);
+
   useEffect(() => {
     setPage(1);
   }, [
@@ -61,10 +90,11 @@ const WaterManagement = ({
     filter.subdistrict,
     selectedYear,
     selectedStrategy,
-    searchText,
+    debouncedSearch,
+    sortBy,
+    sortOrder,
   ]);
 
-  // Fetch summary & map pins
   useEffect(() => {
     const controller = new AbortController();
     const params = {
@@ -73,9 +103,8 @@ const WaterManagement = ({
       subdistrict: filter.subdistrict,
       year: selectedYear,
       strategy: selectedStrategy,
-      search: searchText,
+      search: debouncedSearch,
     };
-
     Promise.all([
       fetchProjectsSummary(params, controller.signal),
       fetchProjectsForMap(params, controller.signal),
@@ -85,11 +114,8 @@ const WaterManagement = ({
         setMapProjects(mapItems);
       })
       .catch((err) => {
-        if (err.name !== "AbortError") {
-          console.error("Failed to fetch projects summary/map:", err);
-        }
+        if (err.name !== "AbortError") console.error(err);
       });
-
     return () => controller.abort();
   }, [
     filter.province,
@@ -97,14 +123,12 @@ const WaterManagement = ({
     filter.subdistrict,
     selectedYear,
     selectedStrategy,
-    searchText,
+    debouncedSearch,
   ]);
 
-  // Fetch paginated table rows
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-
     fetchProjectsPage(
       {
         province: filter.province,
@@ -112,7 +136,9 @@ const WaterManagement = ({
         subdistrict: filter.subdistrict,
         year: selectedYear,
         strategy: selectedStrategy,
-        search: searchText,
+        search: debouncedSearch,
+        sortBy,
+        sortOrder,
         page,
         pageSize,
       },
@@ -123,16 +149,11 @@ const WaterManagement = ({
         setTableTotal(res.total);
       })
       .catch((err) => {
-        if (err.name !== "AbortError") {
-          console.error("Failed to fetch projects table:", err);
-        }
+        if (err.name !== "AbortError") console.error(err);
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
+        if (!controller.signal.aborted) setLoading(false);
       });
-
     return () => controller.abort();
   }, [
     filter.province,
@@ -140,140 +161,484 @@ const WaterManagement = ({
     filter.subdistrict,
     selectedYear,
     selectedStrategy,
-    searchText,
+    debouncedSearch,
+    sortBy,
+    sortOrder,
     page,
     pageSize,
   ]);
 
-  const handleOpenDetail = (record: ProjectItem) => {
-    setSelectedProject(record);
-    setIsModalOpen(true);
+  const budgetFmt = formatCompactBudget(summary.totalBudget);
+  const avgBudget =
+    summary.projectCount > 0 ? summary.totalBudget / summary.projectCount : 0;
+  const avgFmt = formatCompactBudget(avgBudget);
+  const totalPages = Math.max(1, Math.ceil(tableTotal / pageSize));
+
+  const toggleSort = (col: "year" | "budget" | "name") => {
+    if (sortBy === col) setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
+    else {
+      setSortBy(col);
+      setSortOrder(col === "name" ? "asc" : "desc");
+    }
   };
 
   return (
-    <div className="font-kanit bg-slate-100 w-full min-w-0 overflow-x-hidden min-h-screen pb-6">
-      <Header filter={filter} />
-
-      <FilterBar
+    <div className="min-h-screen bg-slate-50 pb-10">
+      <GlobalFilterBar
         filter={filter}
         onFilterChange={setFilter}
         filterOptions={filterOptions}
         showWaterType={false}
+        extraRight={
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Year Filter */}
+            <div className="relative">
+              <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(e.target.value)}
+                className="h-9 pl-8 pr-3 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 focus:bg-white focus:border-hydro-600 focus:outline-none"
+              >
+                <option value="">ทุกปีงบประมาณ</option>
+                {summary.years.map((y) => (
+                  <option key={y} value={y}>
+                    ปีงบ {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Strategy Filter */}
+            <div className="relative">
+              <Target className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={selectedStrategy}
+                onChange={(e) => setSelectedStrategy(e.target.value)}
+                className="h-9 pl-8 pr-3 max-w-[230px] rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 focus:bg-white focus:border-hydro-600 focus:outline-none"
+              >
+                <option value="">ทุกยุทธศาสตร์</option>
+                {summary.strategies.map((s) => (
+                  <option key={s} value={s}>
+                    {shortStrategyName(s)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        }
       />
 
-      <div className="flex flex-wrap justify-between items-start gap-4 px-5">
-        {/* KPI */}
-        <div className="flex flex-wrap gap-3">
-          <div className="bg-gradient-to-br from-[#5196bc] to-[#024193] p-5 rounded-lg w-[300px] h-28 shadow-lg text-white">
-            <p className="text-lg">โครงการทั้งหมด</p>
-            <p className="font-bold text-[26px] flex justify-center">
-              {summary.projectCount.toLocaleString()} โครงการ
-            </p>
-          </div>
-          <div className="bg-gradient-to-br from-[#5196bc] to-[#024193] p-5 rounded-lg w-[300px] h-28 shadow-lg text-white">
-            <p className="text-lg">งบประมาณ</p>
-            <p className="font-bold text-[26px] flex justify-center">
-              {summary.totalBudget.toLocaleString()} บาท
-            </p>
-          </div>
-        </div>
-
-        {/* Filters */}
-        <div className="flex flex-wrap gap-2">
-          <BudgetYearFilter
-            years={summary.years}
-            selectedYear={selectedYear}
-            onChange={setSelectedYear}
+      <main className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-5 space-y-5">
+        {/* 4 KPI Cards */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <StatCard
+            icon={<FolderKanban className="w-5 h-5 text-navy-900" />}
+            iconBg="bg-slate-100"
+            label="โครงการทั้งหมดในแผนน้ำ"
+            value={formatNumber(summary.projectCount)}
+            unit="โครงการ"
+            subtext={`มีพิกัดบนแผนที่ ${formatNumber(mapProjects.length)} โครงการ`}
           />
-          <StrategyFilter
-            strategies={summary.strategies}
-            selectedStrategy={selectedStrategy}
-            onStrategyChange={setSelectedStrategy}
+          <StatCard
+            icon={<Wallet className="w-5 h-5 text-hydro-600" />}
+            iconBg="bg-hydro-50"
+            label="งบประมาณรวมทั้งหมด"
+            value={budgetFmt.short}
+            unit={budgetFmt.unit}
+            subtext={budgetFmt.exact}
           />
-        </div>
-      </div>
+          <StatCard
+            icon={<Calculator className="w-5 h-5 text-teal-600" />}
+            iconBg="bg-teal-50"
+            label="งบประมาณเฉลี่ยต่อโครงการ"
+            value={avgFmt.short}
+            unit={avgFmt.unit}
+            subtext={avgFmt.exact}
+          />
+          <StatCard
+            icon={<MapPin className="w-5 h-5 text-indigo-600" />}
+            iconBg="bg-indigo-50"
+            label="พื้นที่ตำบลที่มีโครงการ"
+            value={formatNumber(summary.tambonCount)}
+            unit="ตำบล"
+            subtext="ครอบคลุมแผนปฏิบัติการระดับพื้นที่"
+          />
+        </section>
 
-      {/* Chart + Map */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 m-5">
-        <div className="bg-white rounded-xl p-5 shadow-lg min-h-[320px]">
-          <div className="flex items-center mb-4">
-            <img src={strategyImg} alt="Strategy" className="w-8 h-8 ml-2" />
-            <p className="font-bold text-2xl text-[#023e8a] ml-2">
-              ยุทธศาสตร์การบริหารจัดการทรัพยากรน้ำ 5 ด้าน
-            </p>
-          </div>
-          <StrategyChart byStrategy={summary.byStrategy} />
-        </div>
-
-        <div>
-          <ProjectMap projects={mapProjects} filter={filter} />
-        </div>
-      </div>
-
-      {/* Table + Modal */}
-      <div>
-        <ProjectTable
-          projects={tableProjects}
-          total={tableTotal}
-          page={page}
-          pageSize={pageSize}
-          loading={loading}
-          onPageChange={(p, s) => {
-            setPage(p);
-            setPageSize(s);
-          }}
-          searchText={searchText}
-          onSearch={setSearchText}
-          onOpenDetail={handleOpenDetail}
-        />
-
-        <Modal
-          title={
-            <div className="flex gap-2 mb-2 mt-2">
-              <img
-                src={projectDetailImg}
-                alt="Project Detail"
-                className="w-8 h-8 rounded-full shadow-xl"
-              />
-              <div className="font-bold text-2xl text-[#023e8a]">
-                รายละเอียดโครงการ
-              </div>
-            </div>
-          }
-          width={550}
-          open={isModalOpen}
-          onCancel={() => setIsModalOpen(false)}
-          footer={null}
-          className="font-kanit"
-        >
-          {selectedProject && (
-            <div>
-              <hr className="text-neutral-400 mb-2 mt-2" />
-              <p className="text-xl mt-1 font-semibold">
-                {selectedProject.projectName}
-              </p>
-              <p className="mt-1">{selectedProject.projectDetail}</p>
-
-              <div className="grid grid-cols-2 mt-2 mb-1">
-                <p>หมู่ที่ : {selectedProject.villageNo}</p>
-                <p>หมู่บ้าน : {selectedProject.villageName}</p>
-              </div>
-
-              <div>{selectedProject.strategy}</div>
-              <div>ปีงบประมาณ : {selectedProject.year}</div>
+        {/* Row 1: Strategy Chart + Project Map */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <div>
-                งบประมาณ : {Number(selectedProject.budget || 0).toLocaleString()} บาท
+                <h2 className="text-base font-bold text-navy-900">
+                  ยุทธศาสตร์การบริหารจัดการทรัพยากรน้ำ 5 ด้าน
+                </h2>
+                <p className="text-xs text-slate-400">
+                  คลิกแท่งกราฟเพื่อกรองโครงการตามยุทธศาสตร์
+                </p>
+              </div>
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setStrategyMetric("count")}
+                  className={`px-2.5 py-1 rounded-md transition ${
+                    strategyMetric === "count"
+                      ? "bg-white text-navy-900 shadow-sm"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  จำนวนโครงการ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStrategyMetric("budget")}
+                  className={`px-2.5 py-1 rounded-md transition ${
+                    strategyMetric === "budget"
+                      ? "bg-white text-navy-900 shadow-sm"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  งบประมาณ
+                </button>
+              </div>
+            </div>
+            <StrategyBreakdownChart
+              byStrategy={summary.byStrategy}
+              byStrategyBudget={summary.byStrategyBudget}
+              metric={strategyMetric}
+              activeStrategy={selectedStrategy}
+              onSelectStrategy={setSelectedStrategy}
+            />
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 shadow-card p-3 min-h-[360px]">
+            <ProjectMap projects={mapProjects} filter={filter} />
+          </div>
+        </section>
+
+        {/* Row 2: Budget by Year + Top Agencies */}
+        <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)] gap-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5">
+            <div className="mb-4">
+              <h3 className="text-base font-bold text-navy-900">
+                แผนงบประมาณแยกตามปีงบประมาณ
+              </h3>
+              <p className="text-xs text-slate-400">
+                คลิกแท่งกราฟเพื่อกรองข้อมูลตามปีงบประมาณ (พ.ศ.)
+              </p>
+            </div>
+            <BudgetByYearChart
+              byYear={summary.byYear}
+              selectedYear={selectedYear}
+              onSelectYear={setSelectedYear}
+            />
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-base font-bold text-navy-900">
+                  หน่วยงานรับผิดชอบหลัก (Top Agencies)
+                </h3>
+                <p className="text-xs text-slate-400">เรียงตามมูลค่างบประมาณรวม</p>
+              </div>
+              <Building2 className="w-4 h-4 text-slate-400" />
+            </div>
+
+            <div className="space-y-2.5 max-h-[245px] overflow-y-auto pr-1">
+              {summary.byAgency.length === 0 ? (
+                <div className="text-xs text-slate-400 py-8 text-center">
+                  ไม่มีข้อมูลหน่วยงาน
+                </div>
+              ) : (
+                summary.byAgency.map((ag, idx) => {
+                  const pct =
+                    summary.totalBudget > 0
+                      ? Math.min(100, (ag.budget / summary.totalBudget) * 100)
+                      : 0;
+                  return (
+                    <div key={`${ag.agency}-${idx}`} className="text-xs">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="font-medium text-slate-700 truncate">
+                          {idx + 1}. {ag.agency}
+                        </span>
+                        <span className="tabular-nums text-slate-500 shrink-0">
+                          <strong className="text-navy-900">
+                            {formatCompactBudget(ag.budget).short}{" "}
+                            {formatCompactBudget(ag.budget).unit}
+                          </strong>{" "}
+                          ({ag.count})
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-hydro-600"
+                          style={{ width: `${Math.max(3, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Project Bank Table */}
+        <section className="bg-white rounded-xl border border-slate-200 shadow-card overflow-hidden">
+          <div className="p-4 sm:px-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-navy-900">
+                บัญชีธนาคารโครงการบริหารจัดการน้ำ
+              </h3>
+              <p className="text-xs text-slate-500 tabular-nums mt-0.5">
+                พบ {formatNumber(tableTotal)} โครงการ • คลิกแถวเพื่อดูรายละเอียดโครงการ
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="ค้นหาชื่อโครงการ หมู่บ้าน หน่วยงาน..."
+                  className="h-9 pl-9 pr-3 w-60 sm:w-72 rounded-lg bg-slate-50 border border-slate-200 text-sm focus:bg-white focus:border-hydro-600 focus:outline-none"
+                />
               </div>
 
-              <p>ประโยชน์ที่ได้รับ : {selectedProject.benefit}</p>
-              <p>ดำเนินการ : {selectedProject.responsibleAgency}</p>
-              <p>หน่วยงานที่สนับสนุน : {selectedProject.supportingAgency}</p>
+              <a
+                href={getProjectsExportUrl(
+                  {
+                    province: filter.province,
+                    district: filter.district,
+                    subdistrict: filter.subdistrict,
+                    year: selectedYear,
+                    strategy: selectedStrategy,
+                    search: debouncedSearch,
+                  },
+                  "xlsx",
+                )}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>ส่งออก Excel</span>
+              </a>
+              <a
+                href={getProjectsExportUrl(
+                  {
+                    province: filter.province,
+                    district: filter.district,
+                    subdistrict: filter.subdistrict,
+                    year: selectedYear,
+                    strategy: selectedStrategy,
+                    search: debouncedSearch,
+                  },
+                  "csv",
+                )}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition"
+              >
+                <span>CSV</span>
+              </a>
             </div>
-          )}
-        </Modal>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
+                <tr>
+                  <th className="px-4 py-3 text-left">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort("name")}
+                      className="inline-flex items-center gap-1 hover:text-navy-900"
+                    >
+                      <span>ชื่อโครงการ</span>
+                      <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-left">พื้นที่ดำเนินการ</th>
+                  <th className="px-4 py-3 text-left">ยุทธศาสตร์</th>
+                  <th className="px-4 py-3 text-center">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort("year")}
+                      className="inline-flex items-center gap-1 hover:text-navy-900"
+                    >
+                      <span>ปีงบ</span>
+                      <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort("budget")}
+                      className="inline-flex items-center gap-1 hover:text-navy-900 ml-auto"
+                    >
+                      <span>งบประมาณ (บาท)</span>
+                      <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-left">หน่วยงานรับผิดชอบ</th>
+                  <th className="px-4 py-3 text-center w-16">ดู</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {loading ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                      กำลังโหลดข้อมูลโครงการ...
+                    </td>
+                  </tr>
+                ) : tableProjects.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                      ไม่พบโครงการตามเงื่อนไขที่เลือก
+                    </td>
+                  </tr>
+                ) : (
+                  tableProjects.map((p) => (
+                    <tr
+                      key={p.id}
+                      onClick={() => setDrawerProject(p)}
+                      className="hover:bg-hydro-50/50 cursor-pointer transition-colors group"
+                    >
+                      <td className="px-4 py-3 max-w-sm">
+                        <div className="font-semibold text-slate-900 group-hover:text-hydro-700 leading-snug">
+                          {p.projectName}
+                        </div>
+                        {p.waterSource && (
+                          <div className="text-xs text-slate-400 mt-0.5 truncate">
+                            แหล่งน้ำ: {p.waterSource}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
+                        <div className="font-medium text-slate-800">ต.{p.subdistrict}</div>
+                        <div>
+                          อ.{p.district} จ.{p.province}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {p.strategy ? (
+                          <span className="inline-block px-2.5 py-0.5 rounded-full bg-slate-100 text-navy-900 font-medium max-w-[200px] truncate">
+                            {shortStrategyName(p.strategy)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center text-xs font-semibold tabular-nums text-slate-700">
+                        {p.year || "-"}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-navy-900 tabular-nums whitespace-nowrap">
+                        {formatNumber(p.budget)}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600 max-w-[180px] truncate">
+                        {p.responsibleAgency || "-"}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDrawerProject(p);
+                          }}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 group-hover:text-hydro-700 group-hover:bg-hydro-100 transition"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+            <div className="tabular-nums">
+              แสดง {tableTotal > 0 ? (page - 1) * pageSize + 1 : 0}–
+              {Math.min(page * pageSize, tableTotal)} จาก {formatNumber(tableTotal)} โครงการ
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs"
+              >
+                {[10, 20, 50, 100].map((s) => (
+                  <option key={s} value={s}>
+                    {s} / หน้า
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>ก่อนหน้า</span>
+              </button>
+              <span className="px-2 tabular-nums font-medium">
+                หน้า {page} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+              >
+                <span>ถัดไป</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <ProjectDetailDrawer
+        project={drawerProject}
+        onClose={() => setDrawerProject(null)}
+      />
+    </div>
+  );
+}
+
+function StatCard({
+  icon,
+  iconBg,
+  label,
+  value,
+  unit,
+  subtext,
+}: {
+  icon: React.ReactNode;
+  iconBg: string;
+  label: string;
+  value: string;
+  unit: string;
+  subtext: string;
+}) {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-card p-4 flex flex-col justify-between">
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-xs font-semibold text-slate-500">{label}</span>
+        <div className={`p-2 rounded-lg ${iconBg}`}>{icon}</div>
+      </div>
+      <div className="mt-2 flex items-baseline gap-1.5 flex-wrap">
+        <span className="text-2xl font-bold text-navy-900 tabular-nums">{value}</span>
+        <span className="text-xs font-medium text-slate-500">{unit}</span>
+      </div>
+      <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 truncate">
+        {subtext}
       </div>
     </div>
   );
-};
-
-export default WaterManagement;
+}

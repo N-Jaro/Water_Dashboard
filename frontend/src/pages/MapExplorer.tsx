@@ -1,0 +1,830 @@
+import { useEffect, useRef, useState } from "react";
+import type * as GeoJSON from "geojson";
+import { useNavigate } from "react-router-dom";
+import maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import {
+  Layers,
+  Droplets,
+  AlertTriangle,
+  FolderKanban,
+  Map as MapIcon,
+  Satellite,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RotateCcw,
+  SlidersHorizontal,
+} from "lucide-react";
+import type { SelectedFilter } from "../types/Filter";
+import type { WaterSource } from "../types/Water";
+import {
+  fetchChoroplethBoundaries,
+  fetchProjectsForMap,
+  fetchWaterProblemsForMap,
+  type FilterOptionsResponse,
+  type ProjectItem,
+  type WaterProblemPin,
+} from "../services/apiService";
+import { getBasemapStyle, type BasemapMode } from "../components/Map/basemaps";
+import WaterSourceDrawer from "../components/Drawer/WaterSourceDrawer";
+import ProjectDetailDrawer from "../components/Drawer/ProjectDetailDrawer";
+import {
+  formatCompactBudget,
+  formatCompactVolume,
+  formatNumber,
+  getProblemColor,
+  WATER_TYPE_COLORS,
+} from "../lib/format";
+
+interface MapExplorerProps {
+  filter: SelectedFilter;
+  setFilter: (next: SelectedFilter) => void;
+  filterOptions: FilterOptionsResponse;
+  waterData: WaterSource[];
+}
+
+type ChoroplethMode = "outline" | "storage" | "problems" | "budget";
+
+const CHORO_SRC = "gis-choropleth-src";
+const CHORO_FILL = "gis-choropleth-fill";
+const CHORO_LINE = "gis-choropleth-line";
+
+const WS_SRC = "gis-ws-src";
+const WS_CLUSTER = "gis-ws-cluster";
+const WS_CLUSTER_COUNT = "gis-ws-cluster-count";
+const WS_POINT = "gis-ws-point";
+
+const PROB_SRC = "gis-prob-src";
+const PROB_POINT = "gis-prob-point";
+
+const PROJ_SRC = "gis-proj-src";
+const PROJ_POINT = "gis-proj-point";
+
+export default function MapExplorer({
+  filter,
+  setFilter,
+  filterOptions,
+  waterData,
+}: MapExplorerProps) {
+  const navigate = useNavigate();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const styleReadyRef = useRef(false);
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [basemap, setBasemap] = useState<BasemapMode>("satellite");
+  const [choroplethMode, setChoroplethMode] = useState<ChoroplethMode>("storage");
+  const [showSources, setShowSources] = useState(true);
+  const [showProblems, setShowProblems] = useState(true);
+  const [showProjects, setShowProjects] = useState(false);
+
+  const [boundaries, setBoundaries] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [problems, setProblems] = useState<WaterProblemPin[]>([]);
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
+
+  const [drawerWater, setDrawerWater] = useState<WaterSource | null>(null);
+  const [drawerProject, setDrawerProject] = useState<ProjectItem | null>(null);
+
+  const waterRef = useRef(waterData);
+  const problemsRef = useRef(problems);
+  const projectsRef = useRef(projects);
+  const boundariesRef = useRef(boundaries);
+  const stateRef = useRef({ choroplethMode, showSources, showProblems, showProjects });
+
+  waterRef.current = waterData;
+  problemsRef.current = problems;
+  projectsRef.current = projects;
+  boundariesRef.current = boundaries;
+  stateRef.current = { choroplethMode, showSources, showProblems, showProjects };
+
+  // Fetch Choropleth boundaries, Problem pins, and Project pins
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      fetchChoroplethBoundaries(filter, controller.signal),
+      fetchWaterProblemsForMap(filter, controller.signal),
+      fetchProjectsForMap(
+        {
+          province: filter.province,
+          district: filter.district,
+          subdistrict: filter.subdistrict,
+        },
+        controller.signal,
+      ),
+    ])
+      .then(([b, prob, proj]) => {
+        setBoundaries(b);
+        setProblems(prob);
+        setProjects(proj);
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") console.error(err);
+      });
+    return () => controller.abort();
+  }, [filter.province, filter.district, filter.subdistrict]);
+
+  const getChoroplethFillPaint = (mode: ChoroplethMode): any => {
+    if (mode === "outline") return "#0EA5E9";
+    if (mode === "storage") {
+      return [
+        "interpolate",
+        ["linear"],
+        ["get", "totalStorage"],
+        0,
+        "#E0F2FE",
+        500_000,
+        "#7DD3FC",
+        5_000_000,
+        "#0284C7",
+        50_000_000,
+        "#0B3954",
+      ];
+    }
+    if (mode === "problems") {
+      return [
+        "interpolate",
+        ["linear"],
+        ["get", "problemCount"],
+        0,
+        "#FEF3C7",
+        5,
+        "#FBBF24",
+        15,
+        "#EA580C",
+        30,
+        "#BE123C",
+      ];
+    }
+    // budget
+    return [
+      "interpolate",
+      ["linear"],
+      ["get", "totalBudget"],
+      0,
+      "#E0E7FF",
+      2_000_000,
+      "#818CF8",
+      15_000_000,
+      "#4F46E5",
+      50_000_000,
+      "#312E81",
+    ];
+  };
+
+  const syncMapLayers = (map: maplibregl.Map, fit = false) => {
+    if (!styleReadyRef.current) return;
+    const { choroplethMode: mode, showSources: sWs, showProblems: sProb, showProjects: sProj } =
+      stateRef.current;
+
+    // 1. Choropleth Tambon Boundaries
+    const bData = boundariesRef.current;
+    if (bData) {
+      const src = map.getSource(CHORO_SRC) as maplibregl.GeoJSONSource | undefined;
+      if (src) {
+        src.setData(bData);
+      } else {
+        map.addSource(CHORO_SRC, { type: "geojson", data: bData });
+        map.addLayer({
+          id: CHORO_FILL,
+          type: "fill",
+          source: CHORO_SRC,
+          paint: {
+            "fill-color": getChoroplethFillPaint(mode),
+            "fill-opacity": mode === "outline" ? 0.08 : 0.45,
+          },
+        });
+        map.addLayer({
+          id: CHORO_LINE,
+          type: "line",
+          source: CHORO_SRC,
+          paint: {
+            "line-color": mode === "outline" ? "#F59E0B" : "#FFFFFF",
+            "line-width": 1.6,
+          },
+        });
+      }
+      if (map.getLayer(CHORO_FILL)) {
+        map.setPaintProperty(CHORO_FILL, "fill-color", getChoroplethFillPaint(mode));
+        map.setPaintProperty(
+          CHORO_FILL,
+          "fill-opacity",
+          mode === "outline" ? 0.08 : 0.48,
+        );
+      }
+      if (map.getLayer(CHORO_LINE)) {
+        map.setPaintProperty(
+          CHORO_LINE,
+          "line-color",
+          mode === "outline" ? "#F59E0B" : "#FFFFFF",
+        );
+      }
+    }
+
+    // 2. Water Sources Layer (Clustered)
+    const wsFc: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: waterRef.current
+        .filter((w) => w.lat != null && w.lng != null)
+        .map((w, idx) => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [Number(w.lng), Number(w.lat)] },
+          properties: {
+            idx,
+            color: WATER_TYPE_COLORS[w.type] || "#0284C7",
+          },
+        })),
+    };
+    const wsSrc = map.getSource(WS_SRC) as maplibregl.GeoJSONSource | undefined;
+    if (wsSrc) {
+      wsSrc.setData(wsFc);
+    } else {
+      map.addSource(WS_SRC, {
+        type: "geojson",
+        data: wsFc,
+        cluster: true,
+        clusterMaxZoom: 12,
+        clusterRadius: 46,
+      });
+      map.addLayer({
+        id: WS_CLUSTER,
+        type: "circle",
+        source: WS_SRC,
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-color": [
+            "step",
+            ["get", "point_count"],
+            "#0284C7",
+            30,
+            "#0369A1",
+            120,
+            "#0B3954",
+          ],
+          "circle-radius": ["step", ["get", "point_count"], 15, 30, 20, 120, 25],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#FFFFFF",
+        },
+      });
+      map.addLayer({
+        id: WS_CLUSTER_COUNT,
+        type: "symbol",
+        source: WS_SRC,
+        filter: ["has", "point_count"],
+        layout: {
+          "text-field": ["get", "point_count_abbreviated"],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 12,
+        },
+        paint: { "text-color": "#FFFFFF" },
+      });
+      map.addLayer({
+        id: WS_POINT,
+        type: "circle",
+        source: WS_SRC,
+        filter: ["!", ["has", "point_count"]],
+        paint: {
+          "circle-color": ["get", "color"],
+          "circle-radius": 6,
+          "circle-stroke-width": 1.8,
+          "circle-stroke-color": "#FFFFFF",
+        },
+      });
+    }
+    const wsVis = sWs ? "visible" : "none";
+    for (const id of [WS_CLUSTER, WS_CLUSTER_COUNT, WS_POINT]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", wsVis);
+    }
+
+    // 3. Water Problems Layer
+    const probFc: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: problemsRef.current.map((p, idx) => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [Number(p.lng), Number(p.lat)] },
+        properties: {
+          idx,
+          color: getProblemColor(p.category),
+        },
+      })),
+    };
+    const probSrc = map.getSource(PROB_SRC) as maplibregl.GeoJSONSource | undefined;
+    if (probSrc) {
+      probSrc.setData(probFc);
+    } else {
+      map.addSource(PROB_SRC, { type: "geojson", data: probFc });
+      map.addLayer({
+        id: PROB_POINT,
+        type: "circle",
+        source: PROB_SRC,
+        paint: {
+          "circle-color": ["get", "color"],
+          "circle-radius": 7.5,
+          "circle-stroke-width": 2.2,
+          "circle-stroke-color": "#FEF2F2",
+        },
+      });
+    }
+    if (map.getLayer(PROB_POINT)) {
+      map.setLayoutProperty(PROB_POINT, "visibility", sProb ? "visible" : "none");
+    }
+
+    // 4. Project Bank Layer
+    const projFc: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: projectsRef.current
+        .filter((p) => p.lat != null && p.long != null)
+        .map((p, idx) => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [Number(p.long), Number(p.lat)] },
+          properties: { idx },
+        })),
+    };
+    const projSrc = map.getSource(PROJ_SRC) as maplibregl.GeoJSONSource | undefined;
+    if (projSrc) {
+      projSrc.setData(projFc);
+    } else {
+      map.addSource(PROJ_SRC, { type: "geojson", data: projFc });
+      map.addLayer({
+        id: PROJ_POINT,
+        type: "circle",
+        source: PROJ_SRC,
+        paint: {
+          "circle-color": "#4F46E5",
+          "circle-radius": 7.5,
+          "circle-stroke-width": 2.2,
+          "circle-stroke-color": "#FFFFFF",
+        },
+      });
+    }
+    if (map.getLayer(PROJ_POINT)) {
+      map.setLayoutProperty(PROJ_POINT, "visibility", sProj ? "visible" : "none");
+    }
+
+    if (fit) {
+      const bounds = new maplibregl.LngLatBounds();
+      let has = false;
+      wsFc.features.forEach((f) => {
+        if (f.geometry.type === "Point") {
+          bounds.extend(f.geometry.coordinates as [number, number]);
+          has = true;
+        }
+      });
+      if (has) map.fitBounds(bounds, { padding: 50, maxZoom: 13, duration: 500 });
+    }
+  };
+
+  // Init MapLibre once
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: getBasemapStyle("satellite"),
+      center: [102.83, 16.43],
+      zoom: 7.5,
+    });
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+    const onReady = () => {
+      styleReadyRef.current = true;
+      syncMapLayers(map, true);
+    };
+    map.on("style.load", onReady);
+    map.on("load", onReady);
+
+    // Cluster click
+    map.on("click", WS_CLUSTER, async (e) => {
+      const features = map.queryRenderedFeatures(e.point, { layers: [WS_CLUSTER] });
+      const cid = features[0]?.properties?.cluster_id;
+      if (cid == null) return;
+      const src = map.getSource(WS_SRC) as maplibregl.GeoJSONSource;
+      const zoom = await src.getClusterExpansionZoom(cid);
+      const g = features[0].geometry;
+      if (g.type === "Point") map.easeTo({ center: g.coordinates as [number, number], zoom });
+    });
+
+    // Water source click -> open Drawer
+    map.on("click", WS_POINT, (e) => {
+      const idx = Number(e.features?.[0]?.properties?.idx);
+      const item = waterRef.current[idx];
+      if (item) setDrawerWater(item);
+    });
+
+    // Project click -> open Project Drawer
+    map.on("click", PROJ_POINT, (e) => {
+      const idx = Number(e.features?.[0]?.properties?.idx);
+      const valid = projectsRef.current.filter((p) => p.lat != null && p.long != null);
+      const item = valid[idx];
+      if (item) setDrawerProject(item);
+    });
+
+    // Problem pin click -> Popup
+    map.on("click", PROB_POINT, (e) => {
+      const idx = Number(e.features?.[0]?.properties?.idx);
+      const p = problemsRef.current[idx];
+      if (!p) return;
+      popupRef.current?.remove();
+      popupRef.current = new maplibregl.Popup({ maxWidth: "300px" })
+        .setLngLat([p.lng, p.lat])
+        .setHTML(
+          `<div class="text-xs space-y-1">
+            <div class="inline-block px-2 py-0.5 rounded-full text-white font-semibold" style="background:${getProblemColor(p.category)}">${p.category}</div>
+            <div class="font-bold text-slate-900 text-sm">${p.desc || "พื้นที่ประสบปัญหาด้านน้ำ"}</div>
+            <div class="text-slate-500">ต.${p.subdistrict} อ.${p.district} จ.${p.province}</div>
+            <div class="pt-1 border-t border-slate-100 text-slate-700">
+              ครัวเรือนได้รับผลกระทบ: <strong>${formatNumber(p.affectedHouseholds)}</strong> ครัวเรือน<br/>
+              พื้นที่ได้รับผลกระทบ: <strong>${formatNumber(p.affectedAreaRai, 1)}</strong> ไร่
+            </div>
+          </div>`,
+        )
+        .addTo(map);
+    });
+
+    // Polygon click (only if no point layer was clicked directly on top)
+    map.on("click", CHORO_FILL, (e) => {
+      const topPoints = map.queryRenderedFeatures(e.point, {
+        layers: [WS_CLUSTER, WS_POINT, PROB_POINT, PROJ_POINT].filter((id) =>
+          Boolean(map.getLayer(id)),
+        ),
+      });
+      if (topPoints.length > 0) return;
+
+      const props = e.features?.[0]?.properties;
+      if (!props) return;
+      const stFmt = formatCompactVolume(Number(props.totalStorage || 0));
+      const bdFmt = formatCompactBudget(Number(props.totalBudget || 0));
+
+      const container = document.createElement("div");
+      container.className = "text-xs space-y-1.5";
+      container.innerHTML = `
+        <div class="font-bold text-sm text-[#0B3954]">ต.${props.subdistrict}</div>
+        <div class="text-slate-500">อ.${props.district} จ.${props.province}</div>
+        <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-100">
+          <div>แหล่งน้ำ: <strong>${formatNumber(Number(props.sourceCount))}</strong></div>
+          <div>ปัญหา: <strong>${formatNumber(Number(props.problemCount))}</strong> จุด</div>
+          <div>กักเก็บ: <strong>${stFmt.short}</strong> ${stFmt.unit}</div>
+          <div>งบแผนน้ำ: <strong>${bdFmt.short}</strong> ${bdFmt.unit}</div>
+        </div>
+      `;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "เปิดรายงานสรุปตำบล →";
+      btn.className =
+        "w-full mt-2 py-1.5 px-3 rounded-lg bg-[#0B3954] text-white font-semibold hover:bg-[#104E70] cursor-pointer";
+      btn.onclick = () => navigate(`/tambon/${props.id}`);
+      container.appendChild(btn);
+
+      popupRef.current?.remove();
+      popupRef.current = new maplibregl.Popup({ maxWidth: "280px" })
+        .setLngLat(e.lngLat)
+        .setDOMContent(container)
+        .addTo(map);
+    });
+
+    for (const id of [WS_CLUSTER, WS_POINT, PROB_POINT, PROJ_POINT, CHORO_FILL]) {
+      map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
+    }
+
+    mapRef.current = map;
+    return () => {
+      styleReadyRef.current = false;
+      popupRef.current?.remove();
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mapRef.current && styleReadyRef.current) {
+      syncMapLayers(mapRef.current, true);
+    }
+  }, [waterData, boundaries, problems, projects]);
+
+  useEffect(() => {
+    if (mapRef.current && styleReadyRef.current) {
+      syncMapLayers(mapRef.current, false);
+    }
+  }, [choroplethMode, showSources, showProblems, showProjects]);
+
+  const switchBasemap = (mode: BasemapMode) => {
+    if (mode === basemap || !mapRef.current) return;
+    setBasemap(mode);
+    styleReadyRef.current = false;
+    mapRef.current.setStyle(getBasemapStyle(mode));
+  };
+
+  return (
+    <div className="relative h-[calc(100vh-64px)] w-full flex overflow-hidden bg-slate-100">
+      {/* Collapsible Left GIS Sidebar */}
+      <aside
+        className={`${
+          sidebarOpen ? "w-80 border-r" : "w-0"
+        } bg-white border-slate-200 transition-all duration-200 overflow-hidden flex flex-col shrink-0 z-20`}
+      >
+        <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-hydro-600" />
+            <h1 className="text-sm font-bold text-navy-900">ชั้นข้อมูลแผนที่ GIS</h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="ซ่อนแถบควบคุม"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          {/* Geo Filter */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                ขอบเขตพื้นที่
+              </span>
+              {(filter.province || filter.district || filter.subdistrict || filter.type) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFilter({ province: "", district: "", subdistrict: "", type: "" })
+                  }
+                  className="text-[11px] text-rose-600 hover:underline inline-flex items-center gap-0.5"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  ล้าง
+                </button>
+              )}
+            </div>
+
+            <select
+              value={filter.province}
+              onChange={(e) =>
+                setFilter({
+                  province: e.target.value,
+                  district: "",
+                  subdistrict: "",
+                  type: filter.type,
+                })
+              }
+              className="w-full h-9 px-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs"
+            >
+              <option value="">ทุกจังหวัด</option>
+              {filterOptions.provinces.map((p) => (
+                <option key={p} value={p}>
+                  จ.{p}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filter.district}
+              onChange={(e) =>
+                setFilter({
+                  province: filter.province,
+                  district: e.target.value,
+                  subdistrict: "",
+                  type: filter.type,
+                })
+              }
+              className="w-full h-9 px-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs"
+            >
+              <option value="">ทุกอำเภอ</option>
+              {filterOptions.districts.map((d) => (
+                <option key={d} value={d}>
+                  อ.{d}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filter.subdistrict}
+              onChange={(e) =>
+                setFilter({
+                  ...filter,
+                  subdistrict: e.target.value,
+                })
+              }
+              className="w-full h-9 px-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs"
+            >
+              <option value="">ทุกตำบล</option>
+              {filterOptions.subdistricts.map((s) => (
+                <option key={s} value={s}>
+                  ต.{s}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filter.type}
+              onChange={(e) => setFilter({ ...filter, type: e.target.value })}
+              className="w-full h-9 px-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs"
+            >
+              <option value="">ประเภทแหล่งน้ำทั้งหมด</option>
+              {filterOptions.types.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Point Layers */}
+          <div className="space-y-2 pt-3 border-t border-slate-100">
+            <div className="text-xs font-semibold text-slate-500">ชั้นข้อมูลจุดพิกัด</div>
+            <LayerToggle
+              checked={showSources}
+              onChange={setShowSources}
+              icon={<Droplets className="w-4 h-4 text-hydro-600" />}
+              label="แหล่งน้ำทั้งหมด"
+              count={waterData.length}
+            />
+            <LayerToggle
+              checked={showProblems}
+              onChange={setShowProblems}
+              icon={<AlertTriangle className="w-4 h-4 text-amber-600" />}
+              label="จุดปัญหาด้านน้ำ (CK002)"
+              count={problems.length}
+            />
+            <LayerToggle
+              checked={showProjects}
+              onChange={setShowProjects}
+              icon={<FolderKanban className="w-4 h-4 text-indigo-600" />}
+              label="ธนาคารโครงการ"
+              count={projects.length}
+            />
+          </div>
+
+          {/* Choropleth Heatmap Mode */}
+          <div className="space-y-2 pt-3 border-t border-slate-100">
+            <div className="text-xs font-semibold text-slate-500">
+              สีขอบเขตตำบล (Choropleth Heatmap)
+            </div>
+            <div className="grid grid-cols-1 gap-1.5">
+              {(
+                [
+                  ["storage", "ปริมาณกักเก็บน้ำรวม (ลบ.ม.)", "bg-sky-600"],
+                  ["problems", "ความหนาแน่นจุดปัญหาด้านน้ำ", "bg-orange-600"],
+                  ["budget", "งบประมาณธนาคารโครงการ", "bg-indigo-600"],
+                  ["outline", "แสดงเฉพาะเส้นขอบเขตตำบล", "bg-amber-400"],
+                ] as const
+              ).map(([mode, label, dot]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setChoroplethMode(mode)}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border text-left transition ${
+                    choroplethMode === mode
+                      ? "bg-navy-900 text-white border-navy-900"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full ${dot} shrink-0`} />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Tip */}
+          <div className="rounded-lg bg-hydro-50 border border-hydro-200 p-3 text-[11px] text-hydro-800 leading-relaxed">
+            คลิกที่ <strong>พื้นที่ตำบล</strong> บนแผนที่เพื่อดูสถิติรวมและเปิดรายงานสรุป 1 หน้า หรือคลิกที่ <strong>หมุดจุดสำรวจ</strong> เพื่อดูภาพถ่ายและรายละเอียดเชิงลึก
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Map Area */}
+      <div className="relative flex-1 h-full">
+        <div ref={containerRef} className="w-full h-full" />
+
+        {/* Top-left floating bar */}
+        <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
+          {!sidebarOpen && (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white/95 backdrop-blur border border-slate-200 text-xs font-semibold text-navy-900 shadow-sm hover:bg-slate-50"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+              <span>ชั้นข้อมูล</span>
+            </button>
+          )}
+
+          <div className="inline-flex rounded-lg bg-white/95 backdrop-blur border border-slate-200 p-0.5 shadow-sm">
+            <button
+              type="button"
+              onClick={() => switchBasemap("satellite")}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${
+                basemap === "satellite"
+                  ? "bg-navy-900 text-white"
+                  : "text-slate-600 hover:text-navy-900"
+              }`}
+            >
+              <Satellite className="w-3.5 h-3.5" />
+              <span>ดาวเทียม</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchBasemap("streets")}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${
+                basemap === "streets"
+                  ? "bg-navy-900 text-white"
+                  : "text-slate-600 hover:text-navy-900"
+              }`}
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              <span>แผนที่ถนน</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Dynamic Bottom-Right Legend */}
+        <div className="absolute bottom-4 right-4 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-xl p-3 shadow-md max-w-[260px]">
+          <div className="text-[11px] font-bold text-navy-900 mb-2">
+            คำอธิบายสัญลักษณ์
+          </div>
+          {choroplethMode !== "outline" && (
+            <div className="mb-2.5">
+              <div className="text-[10px] text-slate-500 mb-1">
+                {choroplethMode === "storage"
+                  ? "ปริมาณกักเก็บน้ำรายตำบล (น้อย → มาก)"
+                  : choroplethMode === "problems"
+                    ? "จำนวนจุดปัญหารายตำบล (น้อย → มาก)"
+                    : "งบประมาณโครงการรายตำบล (น้อย → มาก)"}
+              </div>
+              <div
+                className="h-2.5 rounded-full"
+                style={{
+                  background:
+                    choroplethMode === "storage"
+                      ? "linear-gradient(to right, #E0F2FE, #7DD3FC, #0284C7, #0B3954)"
+                      : choroplethMode === "problems"
+                        ? "linear-gradient(to right, #FEF3C7, #FBBF24, #EA580C, #BE123C)"
+                        : "linear-gradient(to right, #E0E7FF, #818CF8, #4F46E5, #312E81)",
+                }}
+              />
+            </div>
+          )}
+          <div className="space-y-1 text-[11px] text-slate-700">
+            {showSources && (
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-hydro-600 ring-1 ring-white" />
+                <span>แหล่งน้ำ ({formatNumber(waterData.length)} จุด)</span>
+              </div>
+            )}
+            {showProblems && (
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-orange-600 ring-1 ring-white" />
+                <span>จุดปัญหาด้านน้ำ ({formatNumber(problems.length)} จุด)</span>
+              </div>
+            )}
+            {showProjects && (
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 ring-1 ring-white" />
+                <span>โครงการในแผนน้ำ ({formatNumber(projects.length)} จุด)</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <WaterSourceDrawer water={drawerWater} onClose={() => setDrawerWater(null)} />
+      <ProjectDetailDrawer project={drawerProject} onClose={() => setDrawerProject(null)} />
+    </div>
+  );
+}
+
+function LayerToggle({
+  checked,
+  onChange,
+  icon,
+  label,
+  count,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  icon: React.ReactNode;
+  label: string;
+  count: number;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 cursor-pointer transition">
+      <span className="flex items-center gap-2 text-xs font-medium text-slate-800">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="rounded border-slate-300 text-hydro-600 focus:ring-hydro-500"
+        />
+        {icon}
+        <span>{label}</span>
+      </span>
+      <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+        {formatNumber(count)}
+      </span>
+    </label>
+  );
+}

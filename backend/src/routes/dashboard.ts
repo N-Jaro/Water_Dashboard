@@ -12,6 +12,9 @@ const filterQuerySchema = z.object({
 });
 
 const paginatedWaterQuerySchema = filterQuerySchema.extend({
+  search: z.string().trim().optional().default(""),
+  sortBy: z.enum(["id", "name", "volume", "width", "length", "depth"]).optional().default("id"),
+  sortOrder: z.enum(["asc", "desc"]).optional().default("asc"),
   page: z.coerce.number().int().min(1).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(200).optional().default(10),
 });
@@ -161,16 +164,28 @@ export async function dashboardRoutes(app: FastifyInstance) {
       subdistrict: subdistrictWhere,
     };
 
+    const projectWhere: Prisma.ProjectWhereInput = {
+      deletedAt: null,
+      subdistrict: subdistrictWhere,
+    };
+
     const [
       totalWaterSource,
+      mappedWaterSources,
       waterTypeGroups,
       usageGroups,
       storageGroups,
       problemGroups,
+      problemAgg,
+      projectAgg,
       allWaterTypes,
       allProblemCategories,
+      matchedSubdistrict,
     ] = await Promise.all([
       prisma.waterSource.count({ where: waterSourceWhere }),
+      prisma.waterSource.count({
+        where: { ...waterSourceWhere, lat: { not: null }, lng: { not: null } },
+      }),
       prisma.waterSource.groupBy({
         by: ["waterTypeId", "waterTypeRaw"],
         where: waterSourceWhere,
@@ -191,6 +206,16 @@ export async function dashboardRoutes(app: FastifyInstance) {
         where: problemWhere,
         _count: { _all: true },
       }),
+      prisma.waterProblem.aggregate({
+        where: problemWhere,
+        _count: { _all: true },
+        _sum: { affectedHouseholds: true, affectedAreaRai: true },
+      }),
+      prisma.project.aggregate({
+        where: projectWhere,
+        _count: { _all: true },
+        _sum: { budgetAmount: true },
+      }),
       prisma.waterType.findMany({
         where: { sortOrder: { lte: 20 } },
         select: { id: true, nameTh: true },
@@ -200,6 +225,12 @@ export async function dashboardRoutes(app: FastifyInstance) {
         where: { sortOrder: { lte: 20 } },
         select: { id: true, nameTh: true },
       }),
+      subdistrict
+        ? prisma.subdistrict.findFirst({
+            where: subdistrictWhere,
+            select: { id: true },
+          })
+        : Promise.resolve(null),
     ]);
 
     const waterTypeNameById = new Map(allWaterTypes.map((wt) => [wt.id, wt.nameTh]));
@@ -286,7 +317,14 @@ export async function dashboardRoutes(app: FastifyInstance) {
 
     return {
       totalWaterSource,
+      mappedWaterSources,
       totalStorage,
+      totalProblems: problemAgg._count._all,
+      totalAffectedHouseholds: problemAgg._sum.affectedHouseholds ?? 0,
+      totalAffectedRai: problemAgg._sum.affectedAreaRai ?? 0,
+      totalProjects: projectAgg._count._all,
+      totalBudget: Number(projectAgg._sum.budgetAmount ?? 0),
+      selectedSubdistrictId: matchedSubdistrict?.id ?? null,
       storageByType,
       countByType,
       utilization,
@@ -295,23 +333,47 @@ export async function dashboardRoutes(app: FastifyInstance) {
   });
 
   // -------------------------------------------------------
-  // GET /api/v1/water-sources — Server-side paginated table data
+  // GET /api/v1/water-sources — Server-side paginated, searchable & sortable table data
   // -------------------------------------------------------
   app.get("/api/v1/water-sources", async (req) => {
-    const { province, district, subdistrict, type, page, pageSize } =
+    const { province, district, subdistrict, type, search, sortBy, sortOrder, page, pageSize } =
       paginatedWaterQuerySchema.parse(req.query);
+
+    const andConditions: Prisma.WaterSourceWhereInput[] = [];
+    if (type) {
+      andConditions.push({
+        OR: [
+          { waterType: { nameTh: type } },
+          { waterTypeRaw: { contains: type } },
+        ],
+      });
+    }
+    if (search) {
+      andConditions.push({
+        OR: [
+          { waterName: { contains: search, mode: "insensitive" } },
+          { villageNameRaw: { contains: search, mode: "insensitive" } },
+          { sourceCode: { contains: search, mode: "insensitive" } },
+          { problemText: { contains: search, mode: "insensitive" } },
+          { usage: { contains: search, mode: "insensitive" } },
+          { subdistrict: { nameTh: { contains: search, mode: "insensitive" } } },
+        ],
+      });
+    }
 
     const where: Prisma.WaterSourceWhereInput = {
       deletedAt: null,
       subdistrict: buildSubdistrictWhere(province, district, subdistrict),
-      ...(type
-        ? {
-            OR: [
-              { waterType: { nameTh: type } },
-              { waterTypeRaw: { contains: type } },
-            ],
-          }
-        : {}),
+      ...(andConditions.length > 0 ? { AND: andConditions } : {}),
+    };
+
+    const orderByMap: Record<string, Prisma.WaterSourceOrderByWithRelationInput> = {
+      id: { id: sortOrder },
+      name: { waterName: sortOrder },
+      volume: { volumeM3: sortOrder },
+      width: { widthM: sortOrder },
+      length: { lengthM: sortOrder },
+      depth: { depthM: sortOrder },
     };
 
     const [total, rows] = await Promise.all([
@@ -323,6 +385,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
           village: { select: { mooNo: true, nameTh: true } },
           subdistrict: {
             select: {
+              id: true,
               nameTh: true,
               district: {
                 select: {
@@ -333,7 +396,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
             },
           },
         },
-        orderBy: [{ id: "asc" }],
+        orderBy: [orderByMap[sortBy] ?? { id: "asc" }, { id: "asc" }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -345,6 +408,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
       pageSize,
       items: rows.map((row) => ({
         id: row.id,
+        subdistrictId: row.subdistrict.id,
         ec5_uuid: row.ec5Uuid ?? `ws-${row.id}`,
         province: row.subdistrict.district.province.nameTh,
         district: row.subdistrict.district.nameTh,
@@ -364,6 +428,125 @@ export async function dashboardRoutes(app: FastifyInstance) {
         lat: row.lat,
         lng: row.lng,
         image: resolvePublicImageUrl(row.localImagePath, row.originalImageUrl),
+      })),
+    };
+  });
+
+  // -------------------------------------------------------
+  // GET /api/v1/water-sources/:id — Full Water Source Detail Drawer
+  // -------------------------------------------------------
+  app.get("/api/v1/water-sources/:id", async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return reply.status(400).send({ error: "Invalid water source id" });
+    }
+
+    const row = await prisma.waterSource.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        waterType: { select: { nameTh: true } },
+        village: {
+          select: {
+            mooNo: true,
+            nameTh: true,
+            mainWatershedName: true,
+            subWatershedName: true,
+          },
+        },
+        subdistrict: {
+          select: {
+            id: true,
+            nameTh: true,
+            district: {
+              select: {
+                nameTh: true,
+                province: { select: { nameTh: true } },
+              },
+            },
+          },
+        },
+        storageEntries: {
+          where: { deletedAt: null },
+          orderBy: { id: "asc" },
+          select: {
+            id: true,
+            sourceSheet: true,
+            workCategory: true,
+            subType: true,
+            responsibleAgency: true,
+            conditionStatus: true,
+            remediationPlan: true,
+            mainWatershedName: true,
+            subWatershedName: true,
+            surfaceAreaRai: true,
+            storageVolumeM3: true,
+            officialStorageVolumeM3: true,
+            flowStatus: true,
+            flowPeriod: true,
+            benefitRai: true,
+            benefitHouseholds: true,
+            benefitVillages: true,
+            remarks: true,
+          },
+        },
+      },
+    });
+
+    if (!row) {
+      return reply.status(404).send({ error: "Water source not found" });
+    }
+
+    const nearbyProjects = await prisma.project.findMany({
+      where: {
+        deletedAt: null,
+        subdistrictId: row.subdistrictId,
+      },
+      include: { strategy: { select: { nameTh: true } } },
+      orderBy: [{ budgetYear: "desc" }, { budgetAmount: "desc" }],
+      take: 6,
+    });
+
+    return {
+      id: row.id,
+      subdistrictId: row.subdistrict.id,
+      ec5_uuid: row.ec5Uuid ?? `ws-${row.id}`,
+      sourceCode: row.sourceCode ?? "",
+      province: row.subdistrict.district.province.nameTh,
+      district: row.subdistrict.district.nameTh,
+      subdistrict: row.subdistrict.nameTh,
+      moo: row.village?.mooNo ?? row.mooNo ?? null,
+      village: row.village?.nameTh ?? row.villageNameRaw ?? "",
+      watershed:
+        row.storageEntries[0]?.mainWatershedName ||
+        row.village?.mainWatershedName ||
+        "",
+      subWatershed:
+        row.storageEntries[0]?.subWatershedName ||
+        row.village?.subWatershedName ||
+        "",
+      name: row.waterName,
+      type: row.waterType?.nameTh ?? row.waterTypeRaw ?? "",
+      subType: row.subType ?? row.storageEntries[0]?.subType ?? "",
+      width: row.widthM ?? 0,
+      length: row.lengthM ?? 0,
+      depth: row.depthM ?? 0,
+      volume: row.volumeM3 ?? 0,
+      usage: row.usage ?? "",
+      usageDesc: row.usageDesc ?? "",
+      problem: row.problemText ?? "",
+      lat: row.lat,
+      lng: row.lng,
+      image: resolvePublicImageUrl(row.localImagePath, row.originalImageUrl),
+      imageSyncStatus: row.imageSyncStatus,
+      updatedAt: row.updatedAt,
+      storageEntries: row.storageEntries,
+      nearbyProjects: nearbyProjects.map((p) => ({
+        id: p.id,
+        projectName: p.projectName,
+        strategy: p.strategy?.nameTh ?? p.strategyRaw ?? "",
+        year: p.budgetYear ?? 0,
+        budget: Number(p.budgetAmount ?? 0),
+        responsibleAgency: p.responsibleAgency ?? "",
       })),
     };
   });
@@ -497,6 +680,161 @@ export async function dashboardRoutes(app: FastifyInstance) {
           subdistrict: r.subdistrict,
           district: r.district,
           province: r.province,
+        },
+        geometry: JSON.parse(r.geojson),
+      })),
+    };
+  });
+
+  // -------------------------------------------------------
+  // GET /api/v1/water-problems/geojson — GIS Problem Hotspots layer
+  // -------------------------------------------------------
+  app.get("/api/v1/water-problems/geojson", async (req) => {
+    const { province, district, subdistrict } = filterQuerySchema.parse(req.query);
+    const rows = await prisma.waterProblem.findMany({
+      where: {
+        deletedAt: null,
+        subdistrict: buildSubdistrictWhere(province, district, subdistrict),
+        lat: { not: null },
+        lng: { not: null },
+      },
+      include: {
+        problemCategory: { select: { nameTh: true } },
+        village: { select: { mooNo: true, nameTh: true } },
+        subdistrict: {
+          select: {
+            id: true,
+            nameTh: true,
+            district: {
+              select: {
+                nameTh: true,
+                province: { select: { nameTh: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return {
+      type: "FeatureCollection",
+      total: rows.length,
+      features: rows.map((r) => ({
+        type: "Feature" as const,
+        geometry: {
+          type: "Point" as const,
+          coordinates: [r.lng as number, r.lat as number],
+        },
+        properties: {
+          id: r.id,
+          subdistrictId: r.subdistrict.id,
+          category: r.problemCategory?.nameTh ?? r.problemCategoryRaw,
+          desc: r.problemAreaDesc ?? "",
+          province: r.subdistrict.district.province.nameTh,
+          district: r.subdistrict.district.nameTh,
+          subdistrict: r.subdistrict.nameTh,
+          moo: r.village?.mooNo ?? r.mooNo ?? null,
+          village: r.village?.nameTh ?? r.villageNameRaw ?? "",
+          affectedHouseholds: r.affectedHouseholds ?? 0,
+          affectedAreaRai: r.affectedAreaRai ?? 0,
+          occurrencePeriod: r.occurrencePeriod ?? "",
+          lat: r.lat,
+          lng: r.lng,
+        },
+      })),
+    };
+  });
+
+  // -------------------------------------------------------
+  // GET /api/v1/boundaries/choropleth — PostGIS Tambon boundaries + KPI metrics
+  // -------------------------------------------------------
+  app.get("/api/v1/boundaries/choropleth", async (req) => {
+    const { province, district, subdistrict } = filterQuerySchema.parse(req.query);
+
+    const conditions: Prisma.Sql[] = [Prisma.sql`s.boundary_geom IS NOT NULL`];
+    if (province) conditions.push(Prisma.sql`p.name_th = ${province}`);
+    if (district) conditions.push(Prisma.sql`d.name_th = ${district}`);
+    if (subdistrict) conditions.push(Prisma.sql`s.name_th = ${subdistrict}`);
+    const whereSql = Prisma.join(conditions, " AND ");
+
+    const rows = await prisma.$queryRaw<
+      Array<{
+        id: number;
+        pcode: string | null;
+        subdistrict: string;
+        district: string;
+        province: string;
+        area_sqkm: number | null;
+        source_count: bigint;
+        total_storage: number;
+        problem_count: bigint;
+        affected_households: bigint;
+        project_count: bigint;
+        total_budget: number;
+        geojson: string;
+      }>
+    >`
+      SELECT
+        s.id,
+        s.pcode,
+        s.name_th AS subdistrict,
+        d.name_th AS district,
+        p.name_th AS province,
+        s.area_sqkm,
+        COALESCE(ws.cnt, 0) AS source_count,
+        COALESCE(st.vol, 0)::float8 AS total_storage,
+        COALESCE(wp.cnt, 0) AS problem_count,
+        COALESCE(wp.hh, 0) AS affected_households,
+        COALESCE(pr.cnt, 0) AS project_count,
+        COALESCE(pr.budget, 0)::float8 AS total_budget,
+        ST_AsGeoJSON(s.boundary_geom) AS geojson
+      FROM subdistricts s
+      JOIN districts d ON d.id = s.district_id
+      JOIN provinces p ON p.id = d.province_id
+      LEFT JOIN (
+        SELECT subdistrict_id, COUNT(*) AS cnt
+        FROM water_sources
+        WHERE deleted_at IS NULL
+        GROUP BY subdistrict_id
+      ) ws ON ws.subdistrict_id = s.id
+      LEFT JOIN (
+        SELECT subdistrict_id, SUM(storage_volume_m3) AS vol
+        FROM water_storage_entries
+        WHERE deleted_at IS NULL AND (source_sheet IS NULL OR source_sheet IN ('CK003','CK004','CK005','CK007'))
+        GROUP BY subdistrict_id
+      ) st ON st.subdistrict_id = s.id
+      LEFT JOIN (
+        SELECT subdistrict_id, COUNT(*) AS cnt, COALESCE(SUM(affected_households), 0) AS hh
+        FROM water_problems
+        WHERE deleted_at IS NULL
+        GROUP BY subdistrict_id
+      ) wp ON wp.subdistrict_id = s.id
+      LEFT JOIN (
+        SELECT subdistrict_id, COUNT(*) AS cnt, COALESCE(SUM(budget_amount), 0) AS budget
+        FROM projects
+        WHERE deleted_at IS NULL
+        GROUP BY subdistrict_id
+      ) pr ON pr.subdistrict_id = s.id
+      WHERE ${whereSql}
+    `;
+
+    return {
+      type: "FeatureCollection",
+      features: rows.map((r) => ({
+        type: "Feature",
+        properties: {
+          id: r.id,
+          pcode: r.pcode,
+          subdistrict: r.subdistrict,
+          district: r.district,
+          province: r.province,
+          areaSqkm: r.area_sqkm ?? 0,
+          sourceCount: Number(r.source_count),
+          totalStorage: Number(r.total_storage),
+          problemCount: Number(r.problem_count),
+          affectedHouseholds: Number(r.affected_households),
+          projectCount: Number(r.project_count),
+          totalBudget: Number(r.total_budget),
         },
         geometry: JSON.parse(r.geojson),
       })),
