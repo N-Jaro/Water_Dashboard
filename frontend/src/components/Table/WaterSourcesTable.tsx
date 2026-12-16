@@ -15,7 +15,11 @@ import {
   fetchWaterSourcesPage,
   getWaterSourcesExportUrl,
 } from "../../services/apiService";
-import { formatNumber, getWaterTypeColor } from "../../lib/format";
+import {
+  formatNumber,
+  getWaterTypeColor,
+  getWaterTypeShortLabel,
+} from "../../lib/format";
 
 interface WaterSourcesTableProps {
   filter: SelectedFilter;
@@ -140,8 +144,76 @@ export default function WaterSourcesTable({
         </div>
       </div>
 
-      {/* Table */}
-      <div className="overflow-x-auto">
+      {/* Mobile Card List (< md) */}
+      <div className="md:hidden divide-y divide-slate-100">
+        {loading ? (
+          <div className="px-4 py-10 text-center text-xs text-slate-400">
+            กำลังโหลดข้อมูลจากฐานข้อมูล...
+          </div>
+        ) : items.length === 0 ? (
+          <div className="px-4 py-10 text-center text-xs text-slate-400">
+            ไม่พบข้อมูลแหล่งน้ำตามเงื่อนไขที่เลือก
+          </div>
+        ) : (
+          items.map((item) => (
+            <button
+              key={item.id ?? item.ec5_uuid}
+              type="button"
+              onClick={() => onSelectRow(item)}
+              className="w-full text-left p-3.5 flex items-start gap-3 hover:bg-hydro-50/50 active:bg-hydro-50 transition"
+            >
+              {item.image ? (
+                <img
+                  src={item.image}
+                  alt={item.name}
+                  loading="lazy"
+                  className="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-300 shrink-0">
+                  <ImageIcon className="w-5 h-5" />
+                </div>
+              )}
+
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-bold text-sm text-navy-900 leading-snug line-clamp-1">
+                    {item.name}
+                  </div>
+                  <span
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold text-white whitespace-nowrap shrink-0"
+                    style={{ backgroundColor: getWaterTypeColor(item.type) }}
+                  >
+                    {getWaterTypeShortLabel(item.type)}
+                  </span>
+                </div>
+
+                <div className="text-xs text-slate-500 flex items-center gap-1 truncate">
+                  <MapPin className="w-3 h-3 text-emerald-500 shrink-0" />
+                  <span className="truncate">
+                    ต.{item.subdistrict} อ.{item.district} จ.{item.province}
+                    {item.moo ? ` • หมู่ ${item.moo}` : ""}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                  <span className="text-slate-400 tabular-nums">
+                    {formatNumber(item.width, 0)}×{formatNumber(item.length, 0)}×
+                    {formatNumber(item.depth, 1)} ม.
+                  </span>
+                  <span className="font-bold text-navy-900 tabular-nums">
+                    {formatNumber(Math.round(item.volume))}{" "}
+                    <span className="font-normal text-[11px] text-slate-500">ลบ.ม.</span>
+                  </span>
+                </div>
+              </div>
+            </button>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table (>= md — unchanged on PC) */}
+      <div className="hidden md:block overflow-x-auto">
         <table className="min-w-full divide-y divide-slate-200 text-sm">
           <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
             <tr>
@@ -221,10 +293,10 @@ export default function WaterSourcesTable({
                   </td>
                   <td className="px-4 py-2.5">
                     <span
-                      className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium text-white"
+                      className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium text-white whitespace-nowrap"
                       style={{ backgroundColor: getWaterTypeColor(item.type) }}
                     >
-                      {item.type || "อื่นๆ"}
+                      {getWaterTypeShortLabel(item.type)}
                     </span>
                   </td>
                   <td className="px-4 py-2.5 text-slate-600 text-xs">

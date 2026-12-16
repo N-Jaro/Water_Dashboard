@@ -448,7 +448,54 @@ export default function WaterManagement({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Card List (< md) */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {loading ? (
+              <div className="px-4 py-10 text-center text-xs text-slate-400">
+                กำลังโหลดข้อมูลโครงการ...
+              </div>
+            ) : tableProjects.length === 0 ? (
+              <div className="px-4 py-10 text-center text-xs text-slate-400">
+                ไม่พบโครงการตามเงื่อนไขที่เลือก
+              </div>
+            ) : (
+              tableProjects.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setDrawerProject(p)}
+                  className="w-full text-left p-4 space-y-1.5 hover:bg-hydro-50/50 active:bg-hydro-50 transition"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-navy-900 truncate max-w-[72%]">
+                      {p.strategy ? shortStrategyName(p.strategy) : "ไม่ระบุยุทธศาสตร์"}
+                    </span>
+                    <span className="text-xs font-bold text-slate-500 tabular-nums shrink-0">
+                      ปีงบ {p.year || "-"}
+                    </span>
+                  </div>
+                  <div className="font-bold text-sm text-navy-900 leading-snug">
+                    {p.projectName}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    ต.{p.subdistrict} อ.{p.district} จ.{p.province}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                    <span className="text-slate-400 truncate max-w-[55%]">
+                      {p.responsibleAgency || "-"}
+                    </span>
+                    <span className="font-bold text-navy-900 tabular-nums shrink-0">
+                      {formatNumber(p.budget)}{" "}
+                      <span className="font-normal text-[11px] text-slate-500">บาท</span>
+                    </span>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Table (>= md) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
                 <tr>

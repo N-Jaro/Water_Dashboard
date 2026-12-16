@@ -216,6 +216,7 @@ export default function OverviewMap({
         data: cGeo,
       });
 
+      const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
       map.addLayer({
         id: TAMBON_CLUSTER_CIRCLE,
         type: "circle",
@@ -230,18 +231,10 @@ export default function OverviewMap({
             60,
             "#0B3954",
           ],
-          "circle-radius": [
-            "interpolate",
-            ["linear"],
-            ["get", "count"],
-            1,
-            15,
-            40,
-            21,
-            100,
-            26,
-          ],
-          "circle-stroke-width": 2.5,
+          "circle-radius": isMobile
+            ? ["interpolate", ["linear"], ["get", "count"], 1, 9.5, 40, 12.5, 100, 15.5]
+            : ["interpolate", ["linear"], ["get", "count"], 1, 15, 40, 21, 100, 26],
+          "circle-stroke-width": isMobile ? 1.5 : 2.5,
           "circle-stroke-color": "#FFFFFF",
           "circle-opacity": 0.94,
         },
@@ -254,7 +247,7 @@ export default function OverviewMap({
         layout: {
           "text-field": ["to-string", ["get", "count"]],
           "text-font": ["Noto Sans Bold"],
-          "text-size": 12,
+          "text-size": isMobile ? 9.5 : 12,
           "text-allow-overlap": true,
         },
         paint: { "text-color": "#FFFFFF" },

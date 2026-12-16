@@ -195,6 +195,7 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
     if (cSrc) {
       cSrc.setData(clusterGeoRef.current);
     } else {
+      const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
       map.addSource(CLUSTER_SRC, { type: "geojson", data: clusterGeoRef.current });
       map.addLayer({
         id: CLUSTER_CIRCLE,
@@ -202,8 +203,10 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
         source: CLUSTER_SRC,
         paint: {
           "circle-color": ["step", ["get", "count"], "#4F46E5", 10, "#4338CA", 25, "#312E81"],
-          "circle-radius": ["interpolate", ["linear"], ["get", "count"], 1, 14, 15, 19, 40, 24],
-          "circle-stroke-width": 2.5,
+          "circle-radius": isMobile
+            ? ["interpolate", ["linear"], ["get", "count"], 1, 9.5, 15, 12, 40, 15]
+            : ["interpolate", ["linear"], ["get", "count"], 1, 14, 15, 19, 40, 24],
+          "circle-stroke-width": isMobile ? 1.5 : 2.5,
           "circle-stroke-color": "#FFFFFF",
           "circle-opacity": 0.94,
         },
@@ -215,7 +218,7 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
         layout: {
           "text-field": ["to-string", ["get", "count"]],
           "text-font": ["Noto Sans Bold"],
-          "text-size": 12,
+          "text-size": isMobile ? 9.5 : 12,
           "text-allow-overlap": true,
         },
         paint: { "text-color": "#FFFFFF" },

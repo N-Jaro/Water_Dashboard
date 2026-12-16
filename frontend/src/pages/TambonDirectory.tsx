@@ -200,7 +200,63 @@ export default function TambonDirectory({
 
         {/* Comparison Ranking Table */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-card overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile Card List (< md) */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {loading ? (
+              <div className="px-4 py-10 text-center text-xs text-slate-400">
+                กำลังโหลดรายชื่อตำบล...
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="px-4 py-10 text-center text-xs text-slate-400">
+                ไม่พบข้อมูลตำบลที่ค้นหา
+              </div>
+            ) : (
+              filtered.map((t, idx) => (
+                <Link
+                  key={t.id}
+                  to={`/tambon/${t.id}`}
+                  className="block p-4 space-y-2 hover:bg-hydro-50/40 active:bg-hydro-50 transition"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-sm text-navy-900">
+                        {idx + 1}. ต.{t.subdistrict}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        อ.{t.district} จ.{t.province}
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900 text-white text-[11px] font-semibold shrink-0">
+                      รายงาน <ArrowRight className="w-3 h-3" />
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-center text-[11px]">
+                    <div className="rounded-lg bg-slate-50 p-1.5">
+                      <div className="text-slate-400">แหล่งน้ำ</div>
+                      <div className="font-bold text-navy-900 tabular-nums">
+                        {formatNumber(t.sourceCount)} แห่ง
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 p-1.5">
+                      <div className="text-slate-400">ความจุ</div>
+                      <div className="font-bold text-navy-900 tabular-nums">
+                        {formatCompactVolume(t.totalStorage).short}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 p-1.5">
+                      <div className="text-slate-400">ปัญหา / โครงการ</div>
+                      <div className="font-bold text-amber-700 tabular-nums">
+                        {formatNumber(t.problemCount)} / {formatNumber(t.projectCount)}
+                      </div>
+                    </div>
+                  </div>
+                </Link>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Table (>= md) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
                 <tr>
