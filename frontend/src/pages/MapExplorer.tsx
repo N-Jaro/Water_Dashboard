@@ -447,8 +447,11 @@ export default function MapExplorer({
             : f.province
               ? 10.5
               : 9.2;
+        const mobile = typeof window !== "undefined" && window.innerWidth < 640;
         map.fitBounds(bounds, {
-          padding: 50,
+          padding: mobile
+            ? { top: 96, bottom: 96, left: 32, right: 44 }
+            : { top: 76, bottom: 104, left: 56, right: 64 },
           maxZoom,
           duration: 550,
         });
@@ -504,16 +507,22 @@ export default function MapExplorer({
       if (isSingle) {
         map.flyTo({ center: [cluster.centerLng, cluster.centerLat], zoom: 14, duration: 600 });
       } else {
+        const mobile = typeof window !== "undefined" && window.innerWidth < 640;
         const cam = map.cameraForBounds(
           [
             [cluster.minLng, cluster.minLat],
             [cluster.maxLng, cluster.maxLat],
           ],
-          { padding: 56, maxZoom: 14.5 },
+          {
+            padding: mobile
+              ? { top: 96, bottom: 96, left: 32, right: 44 }
+              : { top: 76, bottom: 104, left: 56, right: 64 },
+            maxZoom: 14.2,
+          },
         );
         map.easeTo({
           center: cam?.center ?? [cluster.centerLng, cluster.centerLat],
-          zoom: Math.max(cam?.zoom ?? 12.2, 11.8),
+          zoom: Math.max(cam?.zoom ?? 12.0, 11.4),
           duration: 600,
         });
       }

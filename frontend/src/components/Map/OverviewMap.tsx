@@ -58,6 +58,16 @@ export default function OverviewMap({
   const [boundaryData, setBoundaryData] = useState<GeoJSON.FeatureCollection | null>(null);
   const [isSeparated, setIsSeparated] = useState(false);
   const [isZoomedIn, setIsZoomedIn] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 640 : true,
+  );
+
+  const getMapPadding = () => {
+    const mobile = typeof window !== "undefined" && window.innerWidth < 640;
+    return mobile
+      ? { top: 96, bottom: 76, left: 32, right: 44 }
+      : { top: 72, bottom: 96, left: 48, right: 56 };
+  };
 
   const { clusters, clusterGeoJson, pointsGeoJson } = useMemo(
     () => buildTambonClusters(data),
@@ -147,7 +157,7 @@ export default function OverviewMap({
             ? 10.5
             : 9.2;
       map.fitBounds(bounds, {
-        padding: 48,
+        padding: getMapPadding(),
         maxZoom,
         duration: 550,
       });
@@ -362,9 +372,9 @@ export default function OverviewMap({
             [cluster.minLng, cluster.minLat],
             [cluster.maxLng, cluster.maxLat],
           ],
-          { padding: 56, maxZoom: 14.5 },
+          { padding: getMapPadding(), maxZoom: 14.2 },
         );
-        const targetZoom = Math.max(camera?.zoom ?? 12.2, 11.8);
+        const targetZoom = Math.max(camera?.zoom ?? 12.0, 11.4);
         map.easeTo({
           center: camera?.center ?? [cluster.centerLng, cluster.centerLat],
           zoom: targetZoom,
@@ -494,19 +504,34 @@ export default function OverviewMap({
         )}
       </div>
 
-      {/* Bottom-Left Dynamic Legend */}
-      <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-2 shadow-sm max-w-[92%] sm:max-w-[540px]">
+      {/* Bottom-Left Dynamic Legend (collapsible on mobile so markers are never blocked) */}
+      <div className="absolute bottom-3 left-3 z-10 max-w-[92%] sm:max-w-[540px]">
         {!isSeparated ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-navy-900">
-              <span className="w-3 h-3 rounded-full bg-navy-900 ring-2 ring-white inline-block" />
-              กลุ่มแหล่งน้ำรายตำบล ({clusters.length} ตำบล) — คลิก 1 ครั้งเพื่อซูมแยกหมุดทั้งหมด
-            </span>
+          <div className="bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-1.5 shadow-sm text-[11px] font-semibold text-navy-900 inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-navy-900 ring-2 ring-white shrink-0" />
+            <span>กลุ่มรายตำบล ({clusters.length}) • แตะเพื่อซูมแยกหมุด</span>
           </div>
+        ) : !legendOpen ? (
+          <button
+            type="button"
+            onClick={() => setLegendOpen(true)}
+            className="bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-1.5 shadow-sm text-[11px] font-semibold text-navy-900 hover:bg-slate-50"
+          >
+            สัญลักษณ์แผนที่ ({legendTypes.length})
+          </button>
         ) : (
-          <div>
-            <div className="text-[10px] font-semibold text-slate-500 mb-1">
-              สัญลักษณ์ประเภทแหล่งน้ำ
+          <div className="bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-2 shadow-sm">
+            <div className="flex items-center justify-between gap-3 mb-1">
+              <span className="text-[10px] font-semibold text-slate-500">
+                สัญลักษณ์ประเภทแหล่งน้ำ
+              </span>
+              <button
+                type="button"
+                onClick={() => setLegendOpen(false)}
+                className="text-[10px] font-semibold text-slate-400 hover:text-navy-900"
+              >
+                ซ่อน
+              </button>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700">
               {legendTypes.map((lt) => (
