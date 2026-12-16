@@ -1,0 +1,26 @@
+{
+  "name": "เก็บข้อมูลแผนน้ำภาคสนาม",
+  "short_name": "แผนน้ำภาคสนาม",
+  "description": "ระบบเก็บข้อมูลแหล่งน้ำ จุดปัญหา และโครงการระดับตำบล สำหรับเจ้าหน้าที่ภาคสนาม",
+  "start_url": "/field",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0B3954",
+  "lang": "th",
+  "icons": [
+    {
+      "src": "/pwa-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
