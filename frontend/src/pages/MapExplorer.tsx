@@ -279,15 +279,19 @@ export default function MapExplorer({
           "circle-color": [
             "step",
             ["get", "count"],
+            "#06B6D4",
+            20,
             "#0284C7",
-            30,
-            "#0369A1",
-            60,
-            "#0B3954",
+            50,
+            "#4F46E5",
+            90,
+            "#D97706",
+            150,
+            "#E11D48",
           ],
           "circle-radius": isMobile
-            ? ["interpolate", ["linear"], ["get", "count"], 1, 9.5, 40, 12.5, 100, 15.5]
-            : ["interpolate", ["linear"], ["get", "count"], 1, 15, 40, 21, 100, 26],
+            ? ["interpolate", ["linear"], ["get", "count"], 1, 9, 30, 11.5, 80, 14, 200, 16.5]
+            : ["interpolate", ["linear"], ["get", "count"], 1, 14, 30, 18, 80, 22, 200, 27],
           "circle-stroke-width": isMobile ? 1.5 : 2.5,
           "circle-stroke-color": "#FFFFFF",
         },

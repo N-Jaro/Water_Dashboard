@@ -235,15 +235,19 @@ export default function OverviewMap({
           "circle-color": [
             "step",
             ["get", "count"],
-            "#0284C7",
-            30,
-            "#0369A1",
-            60,
-            "#0B3954",
+            "#06B6D4", // 1-19
+            20,
+            "#0284C7", // 20-49
+            50,
+            "#4F46E5", // 50-89
+            90,
+            "#D97706", // 90-149
+            150,
+            "#E11D48", // 150+
           ],
           "circle-radius": isMobile
-            ? ["interpolate", ["linear"], ["get", "count"], 1, 9.5, 40, 12.5, 100, 15.5]
-            : ["interpolate", ["linear"], ["get", "count"], 1, 15, 40, 21, 100, 26],
+            ? ["interpolate", ["linear"], ["get", "count"], 1, 9, 30, 11.5, 80, 14, 200, 16.5]
+            : ["interpolate", ["linear"], ["get", "count"], 1, 14, 30, 18, 80, 22, 200, 27],
           "circle-stroke-width": isMobile ? 1.5 : 2.5,
           "circle-stroke-color": "#FFFFFF",
           "circle-opacity": 0.94,
@@ -507,9 +511,27 @@ export default function OverviewMap({
       {/* Bottom-Left Dynamic Legend (collapsible on mobile so markers are never blocked) */}
       <div className="absolute bottom-3 left-3 z-10 max-w-[92%] sm:max-w-[540px]">
         {!isSeparated ? (
-          <div className="bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-1.5 shadow-sm text-[11px] font-semibold text-navy-900 inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-navy-900 ring-2 ring-white shrink-0" />
-            <span>กลุ่มรายตำบล ({clusters.length}) • แตะเพื่อซูมแยกหมุด</span>
+          <div className="bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-1.5 shadow-sm text-[10px] sm:text-[11px] text-slate-700 space-y-1">
+            <div className="font-semibold text-navy-900">
+              กลุ่มรายตำบล ({clusters.length}) • แตะเพื่อซูมแยกหมุด
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
+              {[
+                ["#06B6D4", "1–19"],
+                ["#0284C7", "20–49"],
+                ["#4F46E5", "50–89"],
+                ["#D97706", "90–149"],
+                ["#E11D48", "150+"],
+              ].map(([hex, lbl]) => (
+                <span key={lbl} className="inline-flex items-center gap-1">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full ring-1 ring-white shrink-0"
+                    style={{ backgroundColor: hex }}
+                  />
+                  <span>{lbl}</span>
+                </span>
+              ))}
+            </div>
           </div>
         ) : !legendOpen ? (
           <button

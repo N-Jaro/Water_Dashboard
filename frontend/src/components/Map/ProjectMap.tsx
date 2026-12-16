@@ -212,10 +212,22 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
         type: "circle",
         source: CLUSTER_SRC,
         paint: {
-          "circle-color": ["step", ["get", "count"], "#4F46E5", 10, "#4338CA", 25, "#312E81"],
+          "circle-color": [
+            "step",
+            ["get", "count"],
+            "#38BDF8",
+            5,
+            "#0284C7",
+            10,
+            "#4F46E5",
+            20,
+            "#D97706",
+            35,
+            "#E11D48",
+          ],
           "circle-radius": isMobile
-            ? ["interpolate", ["linear"], ["get", "count"], 1, 9.5, 15, 12, 40, 15]
-            : ["interpolate", ["linear"], ["get", "count"], 1, 14, 15, 19, 40, 24],
+            ? ["interpolate", ["linear"], ["get", "count"], 1, 9, 10, 11.5, 25, 14, 50, 16]
+            : ["interpolate", ["linear"], ["get", "count"], 1, 13, 10, 17, 25, 21, 50, 25],
           "circle-stroke-width": isMobile ? 1.5 : 2.5,
           "circle-stroke-color": "#FFFFFF",
           "circle-opacity": 0.94,
@@ -436,9 +448,27 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
 
       <div className="absolute bottom-3 left-3 z-10 max-w-[92%]">
         {!isSeparated ? (
-          <div className="bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-1.5 shadow-sm text-[11px] font-semibold text-navy-900 inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-indigo-700 ring-2 ring-white shrink-0" />
-            <span>กลุ่มโครงการรายตำบล ({clusters.length}) • แตะเพื่อซูมแยกหมุด</span>
+          <div className="bg-white/95 backdrop-blur border border-slate-200 rounded-lg px-3 py-1.5 shadow-sm text-[10px] sm:text-[11px] text-slate-700 space-y-1">
+            <div className="font-semibold text-navy-900">
+              กลุ่มโครงการรายตำบล ({clusters.length}) • แตะเพื่อซูมแยกหมุด
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
+              {[
+                ["#38BDF8", "1–4"],
+                ["#0284C7", "5–9"],
+                ["#4F46E5", "10–19"],
+                ["#D97706", "20–34"],
+                ["#E11D48", "35+"],
+              ].map(([hex, lbl]) => (
+                <span key={lbl} className="inline-flex items-center gap-1">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full ring-1 ring-white shrink-0"
+                    style={{ backgroundColor: hex }}
+                  />
+                  <span>{lbl}</span>
+                </span>
+              ))}
+            </div>
           </div>
         ) : !legendOpen ? (
           <button
