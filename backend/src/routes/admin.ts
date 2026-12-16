@@ -156,6 +156,7 @@ export async function adminRoutes(app: FastifyInstance) {
         failedPhotoCount,
         syncedPhotoCount,
         pendingSubmissionsCount,
+        wrongGpsRows,
         recentBatches,
       ] = await Promise.all([
         prisma.waterSource.count({ where: { deletedAt: null } }),
@@ -176,6 +177,21 @@ export async function adminRoutes(app: FastifyInstance) {
         prisma.fieldSubmission.count({
           where: { status: "PENDING_REVIEW" },
         }),
+        prisma.$queryRaw<Array<{ cnt: bigint }>>`
+          SELECT (
+            (SELECT count(*) FROM water_sources w JOIN subdistricts s ON s.id = w.subdistrict_id
+             WHERE w.deleted_at IS NULL AND w.geom IS NOT NULL AND s.boundary_geom IS NOT NULL
+               AND ST_Distance(w.geom::geography, s.boundary_geom::geography) > 5000)
+            +
+            (SELECT count(*) FROM projects pr JOIN subdistricts s ON s.id = pr.subdistrict_id
+             WHERE pr.deleted_at IS NULL AND pr.geom IS NOT NULL AND s.boundary_geom IS NOT NULL
+               AND ST_Distance(pr.geom::geography, s.boundary_geom::geography) > 5000)
+            +
+            (SELECT count(*) FROM water_problems wp JOIN subdistricts s ON s.id = wp.subdistrict_id
+             WHERE wp.deleted_at IS NULL AND wp.geom IS NOT NULL AND s.boundary_geom IS NOT NULL
+               AND ST_Distance(wp.geom::geography, s.boundary_geom::geography) > 5000)
+          ) AS cnt
+        `,
         prisma.importBatch.findMany({
           take: 15,
           orderBy: { createdAt: "desc" },
@@ -206,6 +222,7 @@ export async function adminRoutes(app: FastifyInstance) {
           failedPhotoCount,
           syncedPhotoCount,
           pendingSubmissionsCount,
+          wrongGpsCount: Number(wrongGpsRows[0]?.cnt ?? 0),
         },
         recentBatches: recentBatches.map((b) => ({
           id: b.id,
@@ -233,11 +250,120 @@ export async function adminRoutes(app: FastifyInstance) {
     async (req) => {
       const q = z
         .object({
-          issue: z.enum(["missing_gps", "failed_photo", "no_photo"]).optional().default("missing_gps"),
+          issue: z
+            .enum(["wrong_gps", "missing_gps", "failed_photo", "no_photo"])
+            .optional()
+            .default("missing_gps"),
           page: z.coerce.number().int().min(1).optional().default(1),
           pageSize: z.coerce.number().int().min(1).max(100).optional().default(20),
         })
         .parse(req.query);
+
+      if (q.issue === "wrong_gps") {
+        const offset = (q.page - 1) * q.pageSize;
+        const rows = await prisma.$queryRaw<
+          Array<{
+            entity_type: string;
+            id: number;
+            name: string;
+            province: string;
+            district: string;
+            subdistrict: string;
+            lat: number;
+            lng: number;
+            dist_km: number;
+            type_label: string;
+            moo_no: number | null;
+            village_name: string | null;
+          }>
+        >`
+          WITH outliers AS (
+            SELECT 'water_source'::text AS entity_type, w.id, w.water_name AS name,
+                   p.name_th AS province, d.name_th AS district, s.name_th AS subdistrict,
+                   w.lat, w.lng,
+                   ROUND((ST_Distance(w.geom::geography, s.boundary_geom::geography)/1000.0)::numeric, 1)::double precision AS dist_km,
+                   COALESCE(wt.name_th, w.water_type_raw, '')::text AS type_label,
+                   w.moo_no, w.village_name_raw AS village_name
+            FROM water_sources w
+            LEFT JOIN water_types wt ON wt.id = w.water_type_id
+            JOIN subdistricts s ON s.id = w.subdistrict_id
+            JOIN districts d ON d.id = s.district_id
+            JOIN provinces p ON p.id = d.province_id
+            WHERE w.deleted_at IS NULL AND w.geom IS NOT NULL AND s.boundary_geom IS NOT NULL
+              AND ST_Distance(w.geom::geography, s.boundary_geom::geography) > 5000
+            UNION ALL
+            SELECT 'project'::text, pr.id, pr.project_name,
+                   p.name_th, d.name_th, s.name_th,
+                   pr.lat, pr.lng,
+                   ROUND((ST_Distance(pr.geom::geography, s.boundary_geom::geography)/1000.0)::numeric, 1)::double precision,
+                   COALESCE(st.name_th, pr.strategy_raw, '')::text,
+                   NULL::integer, pr.village_name
+            FROM projects pr
+            LEFT JOIN strategies st ON st.id = pr.strategy_id
+            JOIN subdistricts s ON s.id = pr.subdistrict_id
+            JOIN districts d ON d.id = s.district_id
+            JOIN provinces p ON p.id = d.province_id
+            WHERE pr.deleted_at IS NULL AND pr.geom IS NOT NULL AND s.boundary_geom IS NOT NULL
+              AND ST_Distance(pr.geom::geography, s.boundary_geom::geography) > 5000
+            UNION ALL
+            SELECT 'water_problem'::text, wp.id,
+                   COALESCE(NULLIF(wp.problem_area_desc, ''), wp.problem_category_raw, 'จุดปัญหาด้านน้ำ'),
+                   p.name_th, d.name_th, s.name_th,
+                   wp.lat, wp.lng,
+                   ROUND((ST_Distance(wp.geom::geography, s.boundary_geom::geography)/1000.0)::numeric, 1)::double precision,
+                   COALESCE(wp.problem_category_raw, '')::text,
+                   wp.moo_no, wp.village_name_raw
+            FROM water_problems wp
+            JOIN subdistricts s ON s.id = wp.subdistrict_id
+            JOIN districts d ON d.id = s.district_id
+            JOIN provinces p ON p.id = d.province_id
+            WHERE wp.deleted_at IS NULL AND wp.geom IS NOT NULL AND s.boundary_geom IS NOT NULL
+              AND ST_Distance(wp.geom::geography, s.boundary_geom::geography) > 5000
+          )
+          SELECT * FROM outliers
+          ORDER BY dist_km DESC, entity_type ASC, id ASC
+          LIMIT ${q.pageSize} OFFSET ${offset}
+        `;
+
+        const totalRows = await prisma.$queryRaw<Array<{ cnt: bigint }>>`
+          SELECT (
+            (SELECT count(*) FROM water_sources w JOIN subdistricts s ON s.id = w.subdistrict_id
+             WHERE w.deleted_at IS NULL AND w.geom IS NOT NULL AND s.boundary_geom IS NOT NULL
+               AND ST_Distance(w.geom::geography, s.boundary_geom::geography) > 5000)
+            +
+            (SELECT count(*) FROM projects pr JOIN subdistricts s ON s.id = pr.subdistrict_id
+             WHERE pr.deleted_at IS NULL AND pr.geom IS NOT NULL AND s.boundary_geom IS NOT NULL
+               AND ST_Distance(pr.geom::geography, s.boundary_geom::geography) > 5000)
+            +
+            (SELECT count(*) FROM water_problems wp JOIN subdistricts s ON s.id = wp.subdistrict_id
+             WHERE wp.deleted_at IS NULL AND wp.geom IS NOT NULL AND s.boundary_geom IS NOT NULL
+               AND ST_Distance(wp.geom::geography, s.boundary_geom::geography) > 5000)
+          ) AS cnt
+        `;
+
+        return {
+          total: Number(totalRows[0]?.cnt ?? 0),
+          page: q.page,
+          pageSize: q.pageSize,
+          items: rows.map((r) => ({
+            entityType: r.entity_type,
+            id: r.id,
+            name: r.name,
+            type: r.type_label,
+            province: r.province,
+            district: r.district,
+            subdistrict: r.subdistrict,
+            moo: r.moo_no,
+            village: r.village_name ?? "",
+            lat: r.lat,
+            lng: r.lng,
+            distanceKm: r.dist_km,
+            imageSyncStatus: "NONE",
+            originalImageUrl: "",
+            image: "",
+          })),
+        };
+      }
 
       const where =
         q.issue === "missing_gps"
@@ -296,6 +422,69 @@ export async function adminRoutes(app: FastifyInstance) {
           image: resolvePublicImageUrl(r.localImagePath, r.originalImageUrl, r.imageSyncStatus),
         })),
       };
+    },
+  );
+
+  // -------------------------------------------------------
+  // PATCH /api/v1/admin/coords/:entityType/:id — Quick GPS correction
+  // -------------------------------------------------------
+  app.patch(
+    "/api/v1/admin/coords/:entityType/:id",
+    { preHandler: [requireAdmin] },
+    async (req, reply) => {
+      const params = z
+        .object({
+          entityType: z.enum(["water_source", "project", "water_problem"]),
+          id: z.coerce.number().int().positive(),
+        })
+        .parse(req.params);
+
+      const body = z
+        .object({
+          lat: z.coerce.number().min(-90).max(90).nullable(),
+          lng: z.coerce.number().min(-180).max(180).nullable(),
+        })
+        .parse(req.body);
+
+      const validCoord = isValidThailandCoord(body.lat, body.lng);
+      if (body.lat !== null && body.lng !== null && !validCoord) {
+        return reply.status(400).send({
+          error: "InvalidCoordinates",
+          message: "พิกัดต้องอยู่ในขอบเขตประเทศไทย (Lat 5–21, Lng 97–106)",
+        });
+      }
+
+      const lat = validCoord ? body.lat : null;
+      const lng = validCoord ? body.lng : null;
+
+      const tableName =
+        params.entityType === "water_source"
+          ? "water_sources"
+          : params.entityType === "project"
+            ? "projects"
+            : "water_problems";
+
+      await prisma.$transaction(async (tx) => {
+        if (params.entityType === "water_source") {
+          await tx.waterSource.update({
+            where: { id: params.id },
+            data: { lat, lng, isManuallyEdited: true },
+          });
+        } else if (params.entityType === "project") {
+          await tx.project.update({
+            where: { id: params.id },
+            data: { lat, lng },
+          });
+        } else {
+          await tx.waterProblem.update({
+            where: { id: params.id },
+            data: { lat, lng },
+          });
+        }
+        await setPointGeometry(tx, tableName, params.id, lat, lng);
+      });
+
+      return { id: params.id, entityType: params.entityType, lat, lng, message: "อัปเดตพิกัด GPS เรียบร้อยแล้ว" };
     },
   );
 

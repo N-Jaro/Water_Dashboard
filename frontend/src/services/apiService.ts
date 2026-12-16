@@ -252,6 +252,7 @@ export interface AdminOverviewResponse {
     failedPhotoCount: number;
     syncedPhotoCount: number;
     pendingSubmissionsCount?: number;
+    wrongGpsCount?: number;
   };
   recentBatches: Array<{
     id: number;
@@ -591,24 +592,40 @@ export async function fetchAdminOverview(): Promise<AdminOverviewResponse> {
   return fetchJson("/admin/overview", { auth: true });
 }
 
+export type DataQualityItem = WaterSource & {
+  id: number;
+  entityType?: "water_source" | "project" | "water_problem";
+  distanceKm?: number;
+  imageSyncStatus: string;
+  originalImageUrl: string;
+};
+
 export async function fetchAdminDataQuality(
-  issue: "missing_gps" | "failed_photo" | "no_photo",
+  issue: "wrong_gps" | "missing_gps" | "failed_photo" | "no_photo",
   page = 1,
   pageSize = 20,
 ): Promise<{
   total: number;
   page: number;
   pageSize: number;
-  items: Array<
-    WaterSource & {
-      id: number;
-      imageSyncStatus: string;
-      originalImageUrl: string;
-    }
-  >;
+  items: DataQualityItem[];
 }> {
   const qs = buildQuery({ issue, page, pageSize });
   return fetchJson(`/admin/data-quality${qs}`, { auth: true });
+}
+
+export async function adminUpdateCoords(
+  entityType: "water_source" | "project" | "water_problem",
+  id: number,
+  lat: number | null,
+  lng: number | null,
+): Promise<{ id: number; entityType: string; lat: number | null; lng: number | null; message: string }> {
+  return fetchJson(`/admin/coords/${entityType}/${id}`, {
+    method: "PATCH",
+    auth: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lat, lng }),
+  });
 }
 
 export async function adminCreateWaterSource(

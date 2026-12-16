@@ -31,6 +31,7 @@ import {
   adminLogin,
   adminUpdateProject,
   adminUpdateWaterSource,
+  adminUpdateCoords,
   adminUploadWaterSourcePhoto,
   fetchAdminDataQuality,
   fetchAdminMe,
@@ -41,6 +42,7 @@ import {
   setAdminToken,
   type AdminOverviewResponse,
   type AdminUser,
+  type DataQualityItem,
   type FilterOptionsResponse,
   type ImportCkResult,
   type ProjectItem,
@@ -91,13 +93,12 @@ export default function AdminPortal({
   const [editingPr, setEditingPr] = useState<Partial<ProjectItem> | null>(null);
 
   // Data Quality state
-  const [dqIssue, setDqIssue] = useState<"missing_gps" | "failed_photo" | "no_photo">(
-    "failed_photo",
+  const [dqIssue, setDqIssue] = useState<"wrong_gps" | "missing_gps" | "failed_photo" | "no_photo">(
+    "wrong_gps",
   );
-  const [dqItems, setDqItems] = useState<
-    Array<WaterSource & { id: number; imageSyncStatus: string; originalImageUrl: string }>
-  >([]);
+  const [dqItems, setDqItems] = useState<DataQualityItem[]>([]);
   const [dqTotal, setDqTotal] = useState(0);
+  const [editingCoordItem, setEditingCoordItem] = useState<DataQualityItem | null>(null);
 
   const notify = (type: "ok" | "err", text: string) => {
     setToast({ type, text });
@@ -366,6 +367,11 @@ export default function AdminPortal({
                 {id === "review" && (overview?.stats.pendingSubmissionsCount ?? 0) > 0 && (
                   <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
                     {overview?.stats.pendingSubmissionsCount}
+                  </span>
+                )}
+                {id === "quality" && (overview?.stats.wrongGpsCount ?? 0) > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                    {overview?.stats.wrongGpsCount}
                   </span>
                 )}
               </button>
@@ -840,6 +846,7 @@ export default function AdminPortal({
               <div className="flex flex-wrap gap-2">
                 {(
                   [
+                    ["wrong_gps", `พิกัดนอกเขตตำบล (> 5 กม.)`],
                     ["failed_photo", "ลิงก์รูปภาพผิดพลาด"],
                     ["missing_gps", "ไม่มีพิกัด GPS"],
                     ["no_photo", "ยังไม่มีรูปภาพ"],
@@ -849,13 +856,24 @@ export default function AdminPortal({
                     key={key}
                     type="button"
                     onClick={() => setDqIssue(key)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
                       dqIssue === key
                         ? "bg-navy-900 text-white border-navy-900"
                         : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
-                    {label}
+                    <span>{label}</span>
+                    {key === "wrong_gps" && (overview?.stats.wrongGpsCount ?? 0) > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          dqIssue === key
+                            ? "bg-rose-500 text-white"
+                            : "bg-rose-100 text-rose-700"
+                        }`}
+                      >
+                        {overview?.stats.wrongGpsCount}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -883,47 +901,106 @@ export default function AdminPortal({
                       </td>
                     </tr>
                   ) : (
-                    dqItems.map((item) => (
-                      <tr key={item.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5 text-slate-400">#{item.id}</td>
-                        <td className="px-4 py-2.5 font-semibold text-slate-900">
-                          {item.name}
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-600">
-                          ต.{item.subdistrict} อ.{item.district} จ.{item.province}
-                        </td>
-                        <td className="px-4 py-2.5 text-amber-700 max-w-xs truncate">
-                          {dqIssue === "failed_photo"
-                            ? `URL เดิมไม่ถูกต้อง: ${item.originalImageUrl}`
-                            : dqIssue === "missing_gps"
-                              ? "ยังไม่มีค่า Lat / Lng"
-                              : "ยังไม่มีภาพถ่ายประกอบ"}
-                        </td>
-                        <td className="px-4 py-2.5 text-center">
-                          <div className="inline-flex gap-1.5">
-                            <label className="px-2.5 py-1 rounded-lg bg-hydro-50 text-hydro-700 border border-hydro-200 hover:bg-hydro-100 cursor-pointer font-semibold">
-                              อัปโหลดรูป
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) handlePhotoUpload(item.id, f);
-                                }}
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => setEditingWs(item)}
-                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
-                            >
-                              แก้ไขพิกัด/ข้อมูล
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                    dqItems.map((item) => {
+                      const rowKey = `${item.entityType ?? "water_source"}-${item.id}`;
+                      const entityLabel =
+                        item.entityType === "project"
+                          ? "โครงการ"
+                          : item.entityType === "water_problem"
+                            ? "จุดปัญหา"
+                            : "แหล่งน้ำ";
+                      const entityBadgeClass =
+                        item.entityType === "project"
+                          ? "bg-violet-50 text-violet-700 border-violet-200"
+                          : item.entityType === "water_problem"
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : "bg-sky-50 text-sky-700 border-sky-200";
+                      return (
+                        <tr key={rowKey} className="hover:bg-slate-50">
+                          <td className="px-4 py-2.5 text-slate-400 whitespace-nowrap">
+                            {dqIssue === "wrong_gps" && (
+                              <span
+                                className={`inline-block mr-1.5 px-1.5 py-0.5 rounded border text-[10px] font-bold ${entityBadgeClass}`}
+                              >
+                                {entityLabel}
+                              </span>
+                            )}
+                            #{item.id}
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold text-slate-900">
+                            {item.name}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                            ต.{item.subdistrict} อ.{item.district} จ.{item.province}
+                          </td>
+                          <td className="px-4 py-2.5 text-amber-700 max-w-xs">
+                            {dqIssue === "wrong_gps" ? (
+                              <div className="space-y-0.5">
+                                <div className="font-semibold text-rose-700">
+                                  ห่างจากเขตตำบล {item.distanceKm?.toFixed(1)} กม.
+                                </div>
+                                <div className="text-[11px] text-slate-500 font-mono">
+                                  {item.lat}, {item.lng}
+                                </div>
+                              </div>
+                            ) : dqIssue === "failed_photo" ? (
+                              <span className="truncate block">URL เดิมไม่ถูกต้อง: {item.originalImageUrl}</span>
+                            ) : dqIssue === "missing_gps" ? (
+                              "ยังไม่มีค่า Lat / Lng"
+                            ) : (
+                              "ยังไม่มีภาพถ่ายประกอบ"
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-center whitespace-nowrap">
+                            <div className="inline-flex gap-1.5">
+                              {dqIssue === "wrong_gps" ? (
+                                <>
+                                  {item.lat != null && item.lng != null && (
+                                    <a
+                                      href={`https://www.google.com/maps?q=${item.lat},${item.lng}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
+                                    >
+                                      ดูแผนที่
+                                    </a>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingCoordItem(item)}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold"
+                                  >
+                                    แก้ไขพิกัด
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <label className="px-2.5 py-1 rounded-lg bg-hydro-50 text-hydro-700 border border-hydro-200 hover:bg-hydro-100 cursor-pointer font-semibold">
+                                    อัปโหลดรูป
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f) handlePhotoUpload(item.id, f);
+                                      }}
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingWs(item)}
+                                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+                                  >
+                                    แก้ไขพิกัด/ข้อมูล
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -967,6 +1044,139 @@ export default function AdminPortal({
           onError={(msg) => notify("err", msg)}
         />
       )}
+
+      {/* Quick GPS Correction Modal */}
+      {editingCoordItem && (
+        <CoordFixModal
+          item={editingCoordItem}
+          onClose={() => setEditingCoordItem(null)}
+          onSaved={() => {
+            setEditingCoordItem(null);
+            notify("ok", "อัปเดตพิกัด GPS เรียบร้อยแล้ว");
+            refreshQuality();
+            refreshOverview();
+            onDataMutated?.();
+          }}
+          onError={(msg) => notify("err", msg)}
+        />
+      )}
+    </div>
+  );
+}
+
+function CoordFixModal({
+  item,
+  onClose,
+  onSaved,
+  onError,
+}: {
+  item: DataQualityItem;
+  onClose: () => void;
+  onSaved: () => void;
+  onError: (msg: string) => void;
+}) {
+  const [lat, setLat] = useState(item.lat != null ? String(item.lat) : "");
+  const [lng, setLng] = useState(item.lng != null ? String(item.lng) : "");
+  const [saving, setSaving] = useState(false);
+
+  const entityType = item.entityType ?? "water_source";
+  const entityLabel =
+    entityType === "project"
+      ? "โครงการ"
+      : entityType === "water_problem"
+        ? "จุดปัญหาด้านน้ำ"
+        : "แหล่งน้ำ";
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const latNum = lat.trim() === "" ? null : Number(lat);
+      const lngNum = lng.trim() === "" ? null : Number(lng);
+      await adminUpdateCoords(entityType, item.id, latNum, lngNum);
+      onSaved();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "บันทึกพิกัดไม่สำเร็จ");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-navy-900">
+              แก้ไขพิกัด GPS ({entityLabel} #{item.id})
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5 truncate max-w-[300px]">
+              {item.name} • ต.{item.subdistrict} อ.{item.district} จ.{item.province}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100">
+            <X className="w-4 h-4 text-slate-500" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {item.distanceKm != null && (
+            <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
+              พิกัดปัจจุบันอยู่นอกเขต ต.{item.subdistrict} ประมาณ <strong>{item.distanceKm.toFixed(1)} กม.</strong>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                ละติจูด (Latitude)
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={lat}
+                onChange={(e) => setLat(e.target.value)}
+                placeholder="เช่น 16.123456"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-hydro-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                ลองจิจูด (Longitude)
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={lng}
+                onChange={(e) => setLng(e.target.value)}
+                placeholder="เช่น 102.456789"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-hydro-500"
+              />
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            * ใช้ระบบพิกัดทศนิยม (Decimal Degrees) เช่น 15.9527, 102.4205 — หากปล่อยว่างทั้ง 2 ช่องจะล้างพิกัดที่ผิดออกชั่วคราว
+          </p>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold disabled:opacity-50"
+            >
+              {saving ? "กำลังบันทึก..." : "บันทึกพิกัดใหม่"}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
