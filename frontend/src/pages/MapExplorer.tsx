@@ -107,6 +107,7 @@ export default function MapExplorer({
   const projectsRef = useRef(projects);
   const boundariesRef = useRef(boundaries);
   const expandedByClickRef = useRef(false);
+  const isAutoZoomingRef = useRef(false);
   const stateRef = useRef({ choroplethMode, showSources, showProblems, showProjects });
 
   const { clusters, clusterGeoJson, pointsGeoJson } = buildTambonClusters(waterData);
@@ -485,7 +486,9 @@ export default function MapExplorer({
     map.on("load", onReady);
     map.on("zoom", () => {
       if (!styleReadyRef.current) return;
-      if (map.getZoom() < 9.5) expandedByClickRef.current = false;
+      if (!isAutoZoomingRef.current && map.getZoom() < 9.2) {
+        expandedByClickRef.current = false;
+      }
       setIsZoomedIn(expandedByClickRef.current || map.getZoom() >= 9.5);
       const { showSources: sWs } = stateRef.current;
       const singleTambon =
@@ -511,7 +514,12 @@ export default function MapExplorer({
       if (!cluster) return;
 
       expandedByClickRef.current = true;
+      isAutoZoomingRef.current = true;
       setIsZoomedIn(true);
+      map.once("moveend", () => {
+        isAutoZoomingRef.current = false;
+        syncMapLayers(map, false);
+      });
       const mobile = typeof window !== "undefined" && window.innerWidth < 640;
       const pad = mobile
         ? { top: 96, bottom: 96, left: 32, right: 44 }
@@ -695,11 +703,10 @@ export default function MapExplorer({
 
       {/* Collapsible Left GIS Sidebar (Overlay on mobile, docked on desktop) */}
       <aside
-        className={`${
-          sidebarOpen
-            ? "w-80 max-w-[85vw] border-r translate-x-0"
-            : "w-0 -translate-x-full lg:translate-x-0"
-        } fixed lg:static top-16 bottom-0 left-0 bg-white border-slate-200 transition-all duration-200 overflow-hidden flex flex-col shrink-0 z-30 lg:z-20 shadow-2xl lg:shadow-none`}
+        className={`${sidebarOpen
+          ? "w-80 max-w-[85vw] border-r translate-x-0"
+          : "w-0 -translate-x-full lg:translate-x-0"
+          } fixed lg:static top-16 bottom-0 left-0 bg-white border-slate-200 transition-all duration-200 overflow-hidden flex flex-col shrink-0 z-30 lg:z-20 shadow-2xl lg:shadow-none`}
       >
         <div className="p-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -854,11 +861,10 @@ export default function MapExplorer({
                   key={mode}
                   type="button"
                   onClick={() => setChoroplethMode(mode)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border text-left transition ${
-                    choroplethMode === mode
-                      ? "bg-navy-900 text-white border-navy-900"
-                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                  }`}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border text-left transition ${choroplethMode === mode
+                    ? "bg-navy-900 text-white border-navy-900"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
                 >
                   <span className={`w-2.5 h-2.5 rounded-full ${dot} shrink-0`} />
                   <span>{label}</span>
@@ -895,11 +901,10 @@ export default function MapExplorer({
             <button
               type="button"
               onClick={() => switchBasemap("satellite")}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${
-                basemap === "satellite"
-                  ? "bg-navy-900 text-white"
-                  : "text-slate-600 hover:text-navy-900"
-              }`}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${basemap === "satellite"
+                ? "bg-navy-900 text-white"
+                : "text-slate-600 hover:text-navy-900"
+                }`}
             >
               <Satellite className="w-3.5 h-3.5" />
               <span>ดาวเทียม</span>
@@ -907,11 +912,10 @@ export default function MapExplorer({
             <button
               type="button"
               onClick={() => switchBasemap("streets")}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${
-                basemap === "streets"
-                  ? "bg-navy-900 text-white"
-                  : "text-slate-600 hover:text-navy-900"
-              }`}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition ${basemap === "streets"
+                ? "bg-navy-900 text-white"
+                : "text-slate-600 hover:text-navy-900"
+                }`}
             >
               <MapIcon className="w-3.5 h-3.5" />
               <span>แผนที่ถนน</span>

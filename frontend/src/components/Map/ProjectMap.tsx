@@ -154,6 +154,7 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
   const filterRef = useRef(filter);
   const onSelectRef = useRef(onSelectProject);
   const expandedByClickRef = useRef(false);
+  const isAutoZoomingRef = useRef(false);
 
   projectsRef.current = projects;
   clustersRef.current = clusters;
@@ -175,7 +176,9 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
 
   const updateVisibility = (map: maplibregl.Map) => {
     if (!styleReadyRef.current) return;
-    if (map.getZoom() < 9.5) expandedByClickRef.current = false;
+    if (!isAutoZoomingRef.current && map.getZoom() < 9.2) {
+      expandedByClickRef.current = false;
+    }
     const single = Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
     const showPoints =
       single || expandedByClickRef.current || map.getZoom() >= CLUSTER_ZOOM_THRESHOLD;
@@ -346,6 +349,11 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
 
       // Prefer fitting to the Tambon's exact PostGIS polygon with full directional buffer padding (no forced zoom override!)
       expandedByClickRef.current = true;
+      isAutoZoomingRef.current = true;
+      map.once("moveend", () => {
+        isAutoZoomingRef.current = false;
+        updateVisibility(map);
+      });
       const polyBounds = new maplibregl.LngLatBounds();
       const matchedPoly = filterMatchingBoundaryFeatures(boundaryRef.current, {
         province: c.province,

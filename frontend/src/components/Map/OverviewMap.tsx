@@ -54,6 +54,7 @@ export default function OverviewMap({
   const filterRef = useRef(filter);
   const onSelectRef = useRef(onSelectWater);
   const expandedByClickRef = useRef(false);
+  const isAutoZoomingRef = useRef(false);
 
   const [basemap, setBasemap] = useState<BasemapMode>("satellite");
   const [boundaryData, setBoundaryData] = useState<GeoJSON.FeatureCollection | null>(null);
@@ -113,7 +114,9 @@ export default function OverviewMap({
 
   const updateClusterVisibility = (map: maplibregl.Map) => {
     if (!styleReadyRef.current) return;
-    if (map.getZoom() < 9.5) expandedByClickRef.current = false;
+    if (!isAutoZoomingRef.current && map.getZoom() < 9.2) {
+      expandedByClickRef.current = false;
+    }
     const singleTambon =
       Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
     const showPoints =
@@ -363,6 +366,13 @@ export default function OverviewMap({
       if (!cluster) return;
 
       expandedByClickRef.current = true;
+      isAutoZoomingRef.current = true;
+      const finishAutoZoom = () => {
+        isAutoZoomingRef.current = false;
+        updateClusterVisibility(map);
+      };
+      map.once("moveend", finishAutoZoom);
+
       const polyBounds = new maplibregl.LngLatBounds();
       const matchedPoly = filterMatchingBoundaryFeatures(boundaryDataRef.current, {
         province: cluster.province,
