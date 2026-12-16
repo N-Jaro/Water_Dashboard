@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   ShieldCheck,
   Smartphone,
+  BookOpen,
   Menu,
   X,
 } from "lucide-react";
@@ -26,7 +27,7 @@ export default function AppHeader() {
   // Preserve geo filter query params across main analytics routes
   const keepSearch = (targetPath: string) => {
     if (!location.search) return targetPath;
-    if (targetPath === "/admin") return targetPath;
+    if (targetPath === "/admin" || targetPath === "/guide") return targetPath;
     return `${targetPath}${location.search}`;
   };
 
@@ -43,7 +44,7 @@ export default function AppHeader() {
               ระบบสารสนเทศเพื่อจัดทำแผนน้ำระดับตำบล
             </div>
             <div className="text-[11px] text-slate-500 hidden sm:block truncate">
-              Subdistrict Water Management Information System • v2.1
+              Subdistrict Water Management Information System • v2.2
             </div>
           </div>
         </NavLink>
@@ -74,6 +75,20 @@ export default function AppHeader() {
 
         {/* Right Actions */}
         <div className="flex items-center gap-2">
+          <NavLink
+            to="/guide"
+            className={({ isActive }) =>
+              `hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                isActive
+                  ? "bg-navy-900 text-white border-navy-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:border-hydro-500 hover:text-navy-900"
+              }`
+            }
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>คู่มือ</span>
+          </NavLink>
+
           <NavLink
             to="/field"
             className={({ isActive }) =>
@@ -143,16 +158,28 @@ export default function AppHeader() {
               );
             })}
             <NavLink
+              to="/guide"
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium border-t border-slate-100 mt-1 pt-2.5 ${
+                  isActive ? "bg-navy-900 text-white" : "text-slate-700 hover:bg-slate-100"
+                }`
+              }
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>คู่มือการใช้งานระบบ</span>
+            </NavLink>
+            <NavLink
               to="/field"
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>
-                `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold border-t border-slate-100 mt-1 pt-2.5 ${
+                `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold ${
                   isActive ? "bg-hydro-600 text-white" : "text-hydro-700 hover:bg-hydro-50"
                 }`
               }
             >
               <Smartphone className="w-4 h-4" />
-              <span>เก็บข้อมูลภาคสนาม (Field App)</span>
+              <span>เก็บข้อมูลภาคสนาม</span>
             </NavLink>
             <NavLink
               to="/admin"
@@ -164,7 +191,7 @@ export default function AppHeader() {
               }
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>จัดการข้อมูล (Admin)</span>
+              <span>จัดการข้อมูล</span>
             </NavLink>
           </div>
         </>

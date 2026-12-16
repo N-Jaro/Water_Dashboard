@@ -19,6 +19,7 @@ import {
   ClipboardCheck,
   Users,
   Smartphone,
+  BookOpen,
 } from "lucide-react";
 import ReviewQueueTab from "../components/Admin/ReviewQueueTab";
 import UserManagementTab from "../components/Admin/UserManagementTab";
@@ -312,14 +313,23 @@ export default function AdminPortal({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-rose-600 border border-slate-200 hover:border-rose-200 hover:bg-rose-50 transition"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>ออกจากระบบ</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/guide?role=admin"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-semibold text-hydro-700 bg-hydro-50 hover:bg-hydro-100 border border-hydro-200 transition"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>คู่มือแอดมิน</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-rose-600 border border-slate-200 hover:border-rose-200 hover:bg-rose-50 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>ออกจากระบบ</span>
+            </button>
+          </div>
         </div>
 
         {user.role !== "ADMIN" && (

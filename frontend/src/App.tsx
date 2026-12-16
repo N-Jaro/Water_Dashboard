@@ -13,6 +13,7 @@ import TambonDirectory from "./pages/TambonDirectory";
 import TambonFactSheet from "./pages/TambonFactSheet";
 import AdminPortal from "./pages/AdminPortal";
 import FieldPortal from "./pages/FieldPortal";
+import UserGuide from "./pages/UserGuide";
 import type { SelectedFilter } from "./types/Filter";
 import type { WaterSource } from "./types/Water";
 import {
@@ -204,6 +205,7 @@ function AppContent() {
         />
         <Route path="/tambon/:id" element={<TambonFactSheet />} />
         <Route path="/field" element={<FieldPortal />} />
+        <Route path="/guide" element={<UserGuide />} />
         <Route
           path="/admin"
           element={

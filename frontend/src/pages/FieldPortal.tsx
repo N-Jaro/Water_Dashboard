@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
+  BookOpen,
   Camera,
   Upload,
   MapPin,
@@ -562,6 +564,15 @@ export default function FieldPortal() {
             >
               {loginBusy ? "กำลังเข้าสู่ระบบ..." : "เข้าสู่ระบบเก็บข้อมูลภาคสนาม"}
             </button>
+            <div className="pt-1 text-center">
+              <Link
+                to="/guide?role=officer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-hydro-700 hover:text-navy-900"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>อ่านคู่มือการใช้งานสำหรับเจ้าหน้าที่ภาคสนาม</span>
+              </Link>
+            </div>
           </form>
         </div>
       </div>
@@ -606,6 +617,14 @@ export default function FieldPortal() {
                 ))}
               </select>
             )}
+            <Link
+              to="/guide?role=officer"
+              className="h-8 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium inline-flex items-center gap-1"
+              title="คู่มือการใช้งาน"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">คู่มือ</span>
+            </Link>
             <button
               type="button"
               onClick={() => {
