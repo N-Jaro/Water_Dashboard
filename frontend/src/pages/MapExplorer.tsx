@@ -498,31 +498,47 @@ export default function MapExplorer({
       }
     });
 
-    // 1-Click Tambon Cluster -> zoom straight to Tambon & separate ALL markers
+    // 1-Click Tambon Cluster -> zoom straight to Tambon's PostGIS polygon & separate ALL markers
     const handleTambonClick = (e: maplibregl.MapLayerMouseEvent) => {
       const feature = e.features?.[0];
       if (!feature) return;
       const cIdx = Number(feature.properties?.clusterIdx);
       const cluster = clustersRef.current[cIdx];
       if (!cluster) return;
+
+      const mobile = typeof window !== "undefined" && window.innerWidth < 640;
+      const pad = mobile
+        ? { top: 96, bottom: 96, left: 32, right: 44 }
+        : { top: 76, bottom: 104, left: 56, right: 64 };
+
+      const polyBounds = new maplibregl.LngLatBounds();
+      const matchedPoly = filterMatchingBoundaryFeatures(boundariesRef.current, {
+        province: cluster.province,
+        district: cluster.district,
+        subdistrict: cluster.subdistrict,
+      });
+      if (extendBoundsFromGeoJson(polyBounds, matchedPoly)) {
+        const cam = map.cameraForBounds(polyBounds, { padding: pad, maxZoom: 14.2 });
+        map.easeTo({
+          center: cam?.center ?? [cluster.centerLng, cluster.centerLat],
+          zoom: Math.max(cam?.zoom ?? 12.0, 11.4),
+          duration: 600,
+        });
+        return;
+      }
+
       const isSingle =
         Math.abs(cluster.maxLng - cluster.minLng) < 0.0005 &&
         Math.abs(cluster.maxLat - cluster.minLat) < 0.0005;
       if (isSingle) {
         map.flyTo({ center: [cluster.centerLng, cluster.centerLat], zoom: 14, duration: 600 });
       } else {
-        const mobile = typeof window !== "undefined" && window.innerWidth < 640;
         const cam = map.cameraForBounds(
           [
             [cluster.minLng, cluster.minLat],
             [cluster.maxLng, cluster.maxLat],
           ],
-          {
-            padding: mobile
-              ? { top: 96, bottom: 96, left: 32, right: 44 }
-              : { top: 76, bottom: 104, left: 56, right: 64 },
-            maxZoom: 14.2,
-          },
+          { padding: pad, maxZoom: 14.2 },
         );
         map.easeTo({
           center: cam?.center ?? [cluster.centerLng, cluster.centerLat],

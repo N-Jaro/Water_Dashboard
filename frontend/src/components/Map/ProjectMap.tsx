@@ -20,6 +20,8 @@ interface ProjectMapProps {
 }
 
 interface ProjectCluster {
+  province: string;
+  district: string;
   subdistrict: string;
   count: number;
   centerLng: number;
@@ -62,6 +64,8 @@ function buildProjectClusters(projects: ProjectItem[]) {
     const g = groups.get(key);
     if (!g) {
       groups.set(key, {
+        province: p.province,
+        district: p.district,
         subdistrict: p.subdistrict,
         count: 1,
         sumLng: lng,
@@ -336,6 +340,27 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
       const idx = Number(e.features?.[0]?.properties?.clusterIdx);
       const c = clustersRef.current[idx];
       if (!c) return;
+
+      // Prefer fitting to the Tambon's exact PostGIS polygon so 1 outlier GPS typo never shifts the zoom!
+      const polyBounds = new maplibregl.LngLatBounds();
+      const matchedPoly = filterMatchingBoundaryFeatures(boundaryRef.current, {
+        province: c.province,
+        district: c.district,
+        subdistrict: c.subdistrict,
+      });
+      if (extendBoundsFromGeoJson(polyBounds, matchedPoly)) {
+        const cam = map.cameraForBounds(polyBounds, {
+          padding: getMapPadding(),
+          maxZoom: 14.2,
+        });
+        map.easeTo({
+          center: cam?.center ?? [c.centerLng, c.centerLat],
+          zoom: Math.max(cam?.zoom ?? 12.0, 11.4),
+          duration: 600,
+        });
+        return;
+      }
+
       const isSingle =
         Math.abs(c.maxLng - c.minLng) < 0.0005 && Math.abs(c.maxLat - c.minLat) < 0.0005;
       if (isSingle) {

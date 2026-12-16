@@ -351,13 +351,32 @@ export default function OverviewMap({
     map.on("load", onReady);
     map.on("zoom", () => updateClusterVisibility(map));
 
-    // 1-CLICK TAMBON CLUSTER -> zoom straight into that Tambon & separate ALL markers!
+    // 1-CLICK TAMBON CLUSTER -> zoom straight into that Tambon's PostGIS polygon (immune to outlier GPS typos!) & separate ALL markers
     const handleTambonClick = (e: maplibregl.MapLayerMouseEvent) => {
       const feature = e.features?.[0];
       if (!feature) return;
       const clusterIdx = Number(feature.properties?.clusterIdx);
       const cluster = clustersRef.current[clusterIdx];
       if (!cluster) return;
+
+      const polyBounds = new maplibregl.LngLatBounds();
+      const matchedPoly = filterMatchingBoundaryFeatures(boundaryDataRef.current, {
+        province: cluster.province,
+        district: cluster.district,
+        subdistrict: cluster.subdistrict,
+      });
+      if (extendBoundsFromGeoJson(polyBounds, matchedPoly)) {
+        const camera = map.cameraForBounds(polyBounds, {
+          padding: getMapPadding(),
+          maxZoom: 14.2,
+        });
+        map.easeTo({
+          center: camera?.center ?? [cluster.centerLng, cluster.centerLat],
+          zoom: Math.max(camera?.zoom ?? 12.0, 11.4),
+          duration: 600,
+        });
+        return;
+      }
 
       const isSinglePoint =
         Math.abs(cluster.maxLng - cluster.minLng) < 0.0005 &&
@@ -370,7 +389,6 @@ export default function OverviewMap({
           duration: 600,
         });
       } else {
-        // Compute tight bounds, and guarantee zoom >= 11.8 so ALL markers separate immediately
         const camera = map.cameraForBounds(
           [
             [cluster.minLng, cluster.minLat],
