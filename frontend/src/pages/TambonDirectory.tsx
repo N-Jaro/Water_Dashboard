@@ -238,12 +238,11 @@ export default function TambonDirectory({
                       </div>
                     </div>
                     <div className="rounded-lg bg-slate-50 p-1.5">
-                      <div className="text-slate-400">ความจุ</div>
+                      <div className="text-slate-400">
+                        ความจุ ({formatCompactVolume(t.totalStorage).unit})
+                      </div>
                       <div className="font-bold text-navy-900 tabular-nums">
-                        {formatCompactVolume(t.totalStorage).short}{" "}
-                        <span className="font-normal text-[10px] text-slate-500">
-                          {formatCompactVolume(t.totalStorage).unit}
-                        </span>
+                        {formatCompactVolume(t.totalStorage).short}
                       </div>
                     </div>
                     <div className="rounded-lg bg-slate-50 p-1.5">
