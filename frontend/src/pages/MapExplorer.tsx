@@ -106,6 +106,7 @@ export default function MapExplorer({
   const problemsRef = useRef(problems);
   const projectsRef = useRef(projects);
   const boundariesRef = useRef(boundaries);
+  const expandedByClickRef = useRef(false);
   const stateRef = useRef({ choroplethMode, showSources, showProblems, showProjects });
 
   const { clusters, clusterGeoJson, pointsGeoJson } = buildTambonClusters(waterData);
@@ -352,7 +353,8 @@ export default function MapExplorer({
 
     const singleTambon =
       Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
-    const showSeparated = singleTambon || map.getZoom() >= GIS_CLUSTER_ZOOM;
+    const showSeparated =
+      singleTambon || expandedByClickRef.current || map.getZoom() >= GIS_CLUSTER_ZOOM;
 
     const clusterVis = sWs && !showSeparated ? "visible" : "none";
     const pointVis = sWs && showSeparated ? "visible" : "none";
@@ -483,11 +485,13 @@ export default function MapExplorer({
     map.on("load", onReady);
     map.on("zoom", () => {
       if (!styleReadyRef.current) return;
-      setIsZoomedIn(map.getZoom() >= 9.5);
+      if (map.getZoom() < 9.5) expandedByClickRef.current = false;
+      setIsZoomedIn(expandedByClickRef.current || map.getZoom() >= 9.5);
       const { showSources: sWs } = stateRef.current;
       const singleTambon =
         Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
-      const showSeparated = singleTambon || map.getZoom() >= GIS_CLUSTER_ZOOM;
+      const showSeparated =
+        singleTambon || expandedByClickRef.current || map.getZoom() >= GIS_CLUSTER_ZOOM;
       for (const id of [WS_CLUSTER, WS_CLUSTER_COUNT, WS_CLUSTER_NAME]) {
         if (map.getLayer(id)) {
           map.setLayoutProperty(id, "visibility", sWs && !showSeparated ? "visible" : "none");
@@ -506,6 +510,8 @@ export default function MapExplorer({
       const cluster = clustersRef.current[cIdx];
       if (!cluster) return;
 
+      expandedByClickRef.current = true;
+      setIsZoomedIn(true);
       const mobile = typeof window !== "undefined" && window.innerWidth < 640;
       const pad = mobile
         ? { top: 96, bottom: 96, left: 32, right: 44 }
@@ -518,12 +524,8 @@ export default function MapExplorer({
         subdistrict: cluster.subdistrict,
       });
       if (extendBoundsFromGeoJson(polyBounds, matchedPoly)) {
-        const cam = map.cameraForBounds(polyBounds, { padding: pad, maxZoom: 14.2 });
-        map.easeTo({
-          center: cam?.center ?? [cluster.centerLng, cluster.centerLat],
-          zoom: Math.max(cam?.zoom ?? 12.0, 11.4),
-          duration: 600,
-        });
+        map.fitBounds(polyBounds, { padding: pad, maxZoom: 14.0, duration: 600 });
+        syncMapLayers(map, false);
         return;
       }
 
@@ -531,21 +533,17 @@ export default function MapExplorer({
         Math.abs(cluster.maxLng - cluster.minLng) < 0.0005 &&
         Math.abs(cluster.maxLat - cluster.minLat) < 0.0005;
       if (isSingle) {
-        map.flyTo({ center: [cluster.centerLng, cluster.centerLat], zoom: 14, duration: 600 });
+        map.flyTo({ center: [cluster.centerLng, cluster.centerLat], zoom: 13.8, duration: 600 });
       } else {
-        const cam = map.cameraForBounds(
+        map.fitBounds(
           [
             [cluster.minLng, cluster.minLat],
             [cluster.maxLng, cluster.maxLat],
           ],
-          { padding: pad, maxZoom: 14.2 },
+          { padding: pad, maxZoom: 14.0, duration: 600 },
         );
-        map.easeTo({
-          center: cam?.center ?? [cluster.centerLng, cluster.centerLat],
-          zoom: Math.max(cam?.zoom ?? 12.0, 11.4),
-          duration: 600,
-        });
       }
+      syncMapLayers(map, false);
     };
     map.on("click", WS_CLUSTER, handleTambonClick);
     map.on("click", WS_CLUSTER_COUNT, handleTambonClick);
@@ -672,6 +670,7 @@ export default function MapExplorer({
   const handleZoomOutOverview = () => {
     const map = mapRef.current;
     if (!map) return;
+    expandedByClickRef.current = false;
     if (!filterRef.current.subdistrict && clustersRef.current.length > 1) {
       syncMapLayers(map, true);
     } else {
@@ -680,6 +679,7 @@ export default function MapExplorer({
         zoom: Math.min(map.getZoom() - 3, 8.2),
         duration: 550,
       });
+      syncMapLayers(map, false);
     }
   };
 

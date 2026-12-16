@@ -53,6 +53,7 @@ export default function OverviewMap({
   const boundaryDataRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const filterRef = useRef(filter);
   const onSelectRef = useRef(onSelectWater);
+  const expandedByClickRef = useRef(false);
 
   const [basemap, setBasemap] = useState<BasemapMode>("satellite");
   const [boundaryData, setBoundaryData] = useState<GeoJSON.FeatureCollection | null>(null);
@@ -112,12 +113,14 @@ export default function OverviewMap({
 
   const updateClusterVisibility = (map: maplibregl.Map) => {
     if (!styleReadyRef.current) return;
+    if (map.getZoom() < 9.5) expandedByClickRef.current = false;
     const singleTambon =
       Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
-    const showPoints = singleTambon || map.getZoom() >= CLUSTER_ZOOM_THRESHOLD;
+    const showPoints =
+      singleTambon || expandedByClickRef.current || map.getZoom() >= CLUSTER_ZOOM_THRESHOLD;
 
     setIsSeparated(showPoints);
-    setIsZoomedIn(map.getZoom() >= 9.5);
+    setIsZoomedIn(expandedByClickRef.current || map.getZoom() >= 9.5);
 
     const clusterVis = showPoints ? "none" : "visible";
     const pointVis = showPoints ? "visible" : "none";
@@ -359,6 +362,7 @@ export default function OverviewMap({
       const cluster = clustersRef.current[clusterIdx];
       if (!cluster) return;
 
+      expandedByClickRef.current = true;
       const polyBounds = new maplibregl.LngLatBounds();
       const matchedPoly = filterMatchingBoundaryFeatures(boundaryDataRef.current, {
         province: cluster.province,
@@ -366,15 +370,12 @@ export default function OverviewMap({
         subdistrict: cluster.subdistrict,
       });
       if (extendBoundsFromGeoJson(polyBounds, matchedPoly)) {
-        const camera = map.cameraForBounds(polyBounds, {
+        map.fitBounds(polyBounds, {
           padding: getMapPadding(),
-          maxZoom: 14.2,
-        });
-        map.easeTo({
-          center: camera?.center ?? [cluster.centerLng, cluster.centerLat],
-          zoom: Math.max(camera?.zoom ?? 12.0, 11.4),
+          maxZoom: 14.0,
           duration: 600,
         });
+        updateClusterVisibility(map);
         return;
       }
 
@@ -385,24 +386,19 @@ export default function OverviewMap({
       if (isSinglePoint) {
         map.flyTo({
           center: [cluster.centerLng, cluster.centerLat],
-          zoom: 14,
+          zoom: 13.8,
           duration: 600,
         });
       } else {
-        const camera = map.cameraForBounds(
+        map.fitBounds(
           [
             [cluster.minLng, cluster.minLat],
             [cluster.maxLng, cluster.maxLat],
           ],
-          { padding: getMapPadding(), maxZoom: 14.2 },
+          { padding: getMapPadding(), maxZoom: 14.0, duration: 600 },
         );
-        const targetZoom = Math.max(camera?.zoom ?? 12.0, 11.4);
-        map.easeTo({
-          center: camera?.center ?? [cluster.centerLng, cluster.centerLat],
-          zoom: targetZoom,
-          duration: 600,
-        });
       }
+      updateClusterVisibility(map);
     };
 
     map.on("click", TAMBON_CLUSTER_CIRCLE, handleTambonClick);
@@ -462,6 +458,7 @@ export default function OverviewMap({
   const handleZoomOutOverview = () => {
     const map = mapRef.current;
     if (!map) return;
+    expandedByClickRef.current = false;
     if (!filterRef.current.subdistrict && clustersRef.current.length > 1) {
       fitAllData(map);
     } else {
@@ -471,6 +468,7 @@ export default function OverviewMap({
         duration: 550,
       });
     }
+    updateClusterVisibility(map);
   };
 
   return (

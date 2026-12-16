@@ -153,6 +153,7 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
   const boundaryRef = useRef(boundaryData);
   const filterRef = useRef(filter);
   const onSelectRef = useRef(onSelectProject);
+  const expandedByClickRef = useRef(false);
 
   projectsRef.current = projects;
   clustersRef.current = clusters;
@@ -174,10 +175,12 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
 
   const updateVisibility = (map: maplibregl.Map) => {
     if (!styleReadyRef.current) return;
+    if (map.getZoom() < 9.5) expandedByClickRef.current = false;
     const single = Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
-    const showPoints = single || map.getZoom() >= CLUSTER_ZOOM_THRESHOLD;
+    const showPoints =
+      single || expandedByClickRef.current || map.getZoom() >= CLUSTER_ZOOM_THRESHOLD;
     setIsSeparated(showPoints);
-    setIsZoomedIn(map.getZoom() >= 9.5);
+    setIsZoomedIn(expandedByClickRef.current || map.getZoom() >= 9.5);
     for (const id of [CLUSTER_CIRCLE, CLUSTER_COUNT, CLUSTER_NAME]) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", showPoints ? "none" : "visible");
     }
@@ -341,7 +344,8 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
       const c = clustersRef.current[idx];
       if (!c) return;
 
-      // Prefer fitting to the Tambon's exact PostGIS polygon so 1 outlier GPS typo never shifts the zoom!
+      // Prefer fitting to the Tambon's exact PostGIS polygon with full directional buffer padding (no forced zoom override!)
+      expandedByClickRef.current = true;
       const polyBounds = new maplibregl.LngLatBounds();
       const matchedPoly = filterMatchingBoundaryFeatures(boundaryRef.current, {
         province: c.province,
@@ -349,36 +353,30 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
         subdistrict: c.subdistrict,
       });
       if (extendBoundsFromGeoJson(polyBounds, matchedPoly)) {
-        const cam = map.cameraForBounds(polyBounds, {
+        map.fitBounds(polyBounds, {
           padding: getMapPadding(),
-          maxZoom: 14.2,
-        });
-        map.easeTo({
-          center: cam?.center ?? [c.centerLng, c.centerLat],
-          zoom: Math.max(cam?.zoom ?? 12.0, 11.4),
+          maxZoom: 14.0,
           duration: 600,
         });
+        updateVisibility(map);
         return;
       }
 
       const isSingle =
         Math.abs(c.maxLng - c.minLng) < 0.0005 && Math.abs(c.maxLat - c.minLat) < 0.0005;
       if (isSingle) {
-        map.flyTo({ center: [c.centerLng, c.centerLat], zoom: 14, duration: 600 });
+        map.flyTo({ center: [c.centerLng, c.centerLat], zoom: 13.8, duration: 600 });
+        updateVisibility(map);
         return;
       }
-      const cam = map.cameraForBounds(
+      map.fitBounds(
         [
           [c.minLng, c.minLat],
           [c.maxLng, c.maxLat],
         ],
-        { padding: getMapPadding(), maxZoom: 14.2 },
+        { padding: getMapPadding(), maxZoom: 14.0, duration: 600 },
       );
-      map.easeTo({
-        center: cam?.center ?? [c.centerLng, c.centerLat],
-        zoom: Math.max(cam?.zoom ?? 12.0, 11.4),
-        duration: 600,
-      });
+      updateVisibility(map);
     };
     map.on("click", CLUSTER_CIRCLE, handleClusterClick);
     map.on("click", CLUSTER_COUNT, handleClusterClick);
@@ -416,11 +414,13 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
   const handleZoomOut = () => {
     const map = mapRef.current;
     if (!map) return;
+    expandedByClickRef.current = false;
     if (!filterRef.current.subdistrict && clustersRef.current.length > 1) {
       fitAllData(map);
     } else {
       map.easeTo({ center: map.getCenter(), zoom: Math.min(map.getZoom() - 3, 8.2), duration: 550 });
     }
+    updateVisibility(map);
   };
 
   return (
