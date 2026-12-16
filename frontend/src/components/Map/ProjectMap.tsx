@@ -154,7 +154,10 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
   const filterRef = useRef(filter);
   const onSelectRef = useRef(onSelectProject);
   const expandedByClickRef = useRef(false);
+  const expandedBaseZoomRef = useRef(11.5);
   const isAutoZoomingRef = useRef(false);
+  const autoZoomSeqRef = useRef(0);
+  const lastClusterClickAtRef = useRef(0);
 
   projectsRef.current = projects;
   clustersRef.current = clusters;
@@ -176,7 +179,8 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
 
   const updateVisibility = (map: maplibregl.Map) => {
     if (!styleReadyRef.current) return;
-    if (!isAutoZoomingRef.current && map.getZoom() < 9.2) {
+    const collapseZoom = Math.min(9.2, expandedBaseZoomRef.current - 0.6);
+    if (!isAutoZoomingRef.current && expandedByClickRef.current && map.getZoom() < collapseZoom) {
       expandedByClickRef.current = false;
     }
     const single = Boolean(filterRef.current.subdistrict) || clustersRef.current.length <= 1;
@@ -343,14 +347,21 @@ export default function ProjectMap({ projects, filter, onSelectProject }: Projec
     map.on("zoom", () => updateVisibility(map));
 
     const handleClusterClick = (e: maplibregl.MapLayerMouseEvent) => {
+      const now = Date.now();
+      if (now - lastClusterClickAtRef.current < 150) return;
+      lastClusterClickAtRef.current = now;
+
       const idx = Number(e.features?.[0]?.properties?.clusterIdx);
       const c = clustersRef.current[idx];
       if (!c) return;
 
       // Prefer fitting to the Tambon's exact PostGIS polygon with full directional buffer padding (no forced zoom override!)
+      const seq = ++autoZoomSeqRef.current;
       expandedByClickRef.current = true;
       isAutoZoomingRef.current = true;
       map.once("moveend", () => {
+        if (autoZoomSeqRef.current !== seq) return;
+        expandedBaseZoomRef.current = map.getZoom();
         isAutoZoomingRef.current = false;
         updateVisibility(map);
       });

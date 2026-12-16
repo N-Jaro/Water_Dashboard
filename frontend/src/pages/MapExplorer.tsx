@@ -107,7 +107,10 @@ export default function MapExplorer({
   const projectsRef = useRef(projects);
   const boundariesRef = useRef(boundaries);
   const expandedByClickRef = useRef(false);
+  const expandedBaseZoomRef = useRef(11.5);
   const isAutoZoomingRef = useRef(false);
+  const autoZoomSeqRef = useRef(0);
+  const lastClusterClickAtRef = useRef(0);
   const stateRef = useRef({ choroplethMode, showSources, showProblems, showProjects });
 
   const { clusters, clusterGeoJson, pointsGeoJson } = buildTambonClusters(waterData);
@@ -486,7 +489,8 @@ export default function MapExplorer({
     map.on("load", onReady);
     map.on("zoom", () => {
       if (!styleReadyRef.current) return;
-      if (!isAutoZoomingRef.current && map.getZoom() < 9.2) {
+      const collapseZoom = Math.min(9.2, expandedBaseZoomRef.current - 0.6);
+      if (!isAutoZoomingRef.current && expandedByClickRef.current && map.getZoom() < collapseZoom) {
         expandedByClickRef.current = false;
       }
       setIsZoomedIn(expandedByClickRef.current || map.getZoom() >= 9.5);
@@ -507,16 +511,23 @@ export default function MapExplorer({
 
     // 1-Click Tambon Cluster -> zoom straight to Tambon's PostGIS polygon & separate ALL markers
     const handleTambonClick = (e: maplibregl.MapLayerMouseEvent) => {
+      const now = Date.now();
+      if (now - lastClusterClickAtRef.current < 150) return;
+      lastClusterClickAtRef.current = now;
+
       const feature = e.features?.[0];
       if (!feature) return;
       const cIdx = Number(feature.properties?.clusterIdx);
       const cluster = clustersRef.current[cIdx];
       if (!cluster) return;
 
+      const seq = ++autoZoomSeqRef.current;
       expandedByClickRef.current = true;
       isAutoZoomingRef.current = true;
       setIsZoomedIn(true);
       map.once("moveend", () => {
+        if (autoZoomSeqRef.current !== seq) return;
+        expandedBaseZoomRef.current = map.getZoom();
         isAutoZoomingRef.current = false;
         syncMapLayers(map, false);
       });

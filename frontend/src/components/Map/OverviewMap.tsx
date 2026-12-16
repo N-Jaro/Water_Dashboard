@@ -54,7 +54,10 @@ export default function OverviewMap({
   const filterRef = useRef(filter);
   const onSelectRef = useRef(onSelectWater);
   const expandedByClickRef = useRef(false);
+  const expandedBaseZoomRef = useRef(11.5);
   const isAutoZoomingRef = useRef(false);
+  const autoZoomSeqRef = useRef(0);
+  const lastClusterClickAtRef = useRef(0);
 
   const [basemap, setBasemap] = useState<BasemapMode>("satellite");
   const [boundaryData, setBoundaryData] = useState<GeoJSON.FeatureCollection | null>(null);
@@ -114,7 +117,8 @@ export default function OverviewMap({
 
   const updateClusterVisibility = (map: maplibregl.Map) => {
     if (!styleReadyRef.current) return;
-    if (!isAutoZoomingRef.current && map.getZoom() < 9.2) {
+    const collapseZoom = Math.min(9.2, expandedBaseZoomRef.current - 0.6);
+    if (!isAutoZoomingRef.current && expandedByClickRef.current && map.getZoom() < collapseZoom) {
       expandedByClickRef.current = false;
     }
     const singleTambon =
@@ -359,15 +363,22 @@ export default function OverviewMap({
 
     // 1-CLICK TAMBON CLUSTER -> zoom straight into that Tambon's PostGIS polygon (immune to outlier GPS typos!) & separate ALL markers
     const handleTambonClick = (e: maplibregl.MapLayerMouseEvent) => {
+      const now = Date.now();
+      if (now - lastClusterClickAtRef.current < 150) return;
+      lastClusterClickAtRef.current = now;
+
       const feature = e.features?.[0];
       if (!feature) return;
       const clusterIdx = Number(feature.properties?.clusterIdx);
       const cluster = clustersRef.current[clusterIdx];
       if (!cluster) return;
 
+      const seq = ++autoZoomSeqRef.current;
       expandedByClickRef.current = true;
       isAutoZoomingRef.current = true;
       const finishAutoZoom = () => {
+        if (autoZoomSeqRef.current !== seq) return;
+        expandedBaseZoomRef.current = map.getZoom();
         isAutoZoomingRef.current = false;
         updateClusterVisibility(map);
       };
