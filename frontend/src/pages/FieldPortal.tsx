@@ -210,9 +210,11 @@ export default function FieldPortal() {
       .then((data) => {
         setCtx(data);
         if (!form.waterType && data.waterTypes.length > 0) {
+          const firstType = data.waterTypes[0];
           setForm((prev) => ({
             ...prev,
-            waterType: prev.waterType || data.waterTypes[0],
+            waterType: prev.waterType || firstType,
+            subType: prev.subType || SUBTYPE_OPTIONS[prev.waterType || firstType]?.[0] || "",
             strategy: prev.strategy || data.strategies[0] || "",
           }));
         }
@@ -257,9 +259,11 @@ export default function FieldPortal() {
   };
 
   const resetForm = () => {
+    const firstType = ctx?.waterTypes[0] || "";
     setForm({
       ...EMPTY_FORM,
-      waterType: ctx?.waterTypes[0] || "",
+      waterType: firstType,
+      subType: SUBTYPE_OPTIONS[firstType]?.[0] || "",
       strategy: ctx?.strategies[0] || "",
     });
     setLat(null);
@@ -1558,48 +1562,55 @@ export default function FieldPortal() {
             )}
 
             {/* Sticky Thumb-Zone Bottom Wizard Bar */}
-            <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-4 py-3 shadow-[0_-4px_16px_rgba(15,23,42,0.08)]">
-              <div className="max-w-3xl mx-auto flex items-center gap-2.5">
-                {!isFirstStep && (
-                  <button
-                    type="button"
-                    onClick={goPrevStep}
-                    className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center gap-1 shrink-0 transition"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span>ย้อนกลับ</span>
-                  </button>
+            <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 px-4 py-3 shadow-[0_-4px_16px_rgba(15,23,42,0.08)]">
+              <div className="max-w-3xl mx-auto space-y-2">
+                {toast && toast.type === "err" && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 text-center">
+                    {toast.text}
+                  </div>
                 )}
+                <div className="flex items-center gap-2.5">
+                  {!isFirstStep && (
+                    <button
+                      type="button"
+                      onClick={goPrevStep}
+                      className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center gap-1 shrink-0 transition"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span>ย้อนกลับ</span>
+                    </button>
+                  )}
 
-                {!isLastStep ? (
-                  <button
-                    type="button"
-                    onClick={goNextStep}
-                    className="flex-1 h-12 rounded-xl bg-navy-900 hover:bg-hydro-700 active:scale-[0.99] text-white font-bold text-sm shadow-sm inline-flex items-center justify-center gap-1.5 transition"
-                  >
-                    <span>ถัดไป</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={submitBusy || photoBusy}
-                    className="flex-1 h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm shadow-md inline-flex items-center justify-center gap-2 transition disabled:opacity-50"
-                  >
-                    {submitBusy ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Send className="w-4 h-4" />
-                    )}
-                    <span>
-                      {revisingSubmission
-                        ? "ส่งข้อมูลที่แก้ไขกลับให้แอดมิน"
-                        : actionType === "UPDATE"
-                          ? "ส่งคำขอแก้ไขข้อมูล"
-                          : "ส่งข้อมูลให้ผู้ดูแลระบบตรวจสอบ"}
-                    </span>
-                  </button>
-                )}
+                  {!isLastStep ? (
+                    <button
+                      type="button"
+                      onClick={goNextStep}
+                      className="flex-1 h-12 rounded-xl bg-navy-900 hover:bg-hydro-700 active:scale-[0.99] text-white font-bold text-sm shadow-sm inline-flex items-center justify-center gap-1.5 transition"
+                    >
+                      <span>ถัดไป</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={submitBusy || photoBusy}
+                      className="flex-1 h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm shadow-md inline-flex items-center justify-center gap-2 transition disabled:opacity-50"
+                    >
+                      {submitBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>
+                        {revisingSubmission
+                          ? "ส่งข้อมูลที่แก้ไขกลับให้แอดมิน"
+                          : actionType === "UPDATE"
+                            ? "ส่งคำขอแก้ไขข้อมูล"
+                            : "ส่งข้อมูลให้ผู้ดูแลระบบตรวจสอบ"}
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </form>
