@@ -1,3 +1,5 @@
+import { Minus, Plus, Check } from "lucide-react";
+
 export interface WaterSurveyData {
   waterType: string;
   subType: string;
@@ -5,17 +7,18 @@ export interface WaterSurveyData {
   length: string;
   depth: string;
   volume: string;
-  // Well / Borehole / Pump fields (Epicollect5 Q18-Q26)
+  // Well / Borehole / Pump fields (Epicollect5 exact)
   wellDiameterM: string;
   depthFromWaterM: string;
   pumpType: string;
+  pumpTypeOther: string;
   pumpHorsepower: string;
   boreholeDiameterInch: string;
   wellDepthM: string;
   pumpingMonths: string[];
   pumpingDaysPerMonth: string;
   pumpingHoursPerDay: string;
-  // Village waterworks / Hydraulic structure fields (Epicollect5 Q15-Q17)
+  // Village waterworks / Hydraulic structure fields
   rawWaterOrigin: string;
   tankCapacityM3: string;
   benefitHouseholds: string;
@@ -24,20 +27,19 @@ export interface WaterSurveyData {
   usage: string;
   usageDesc: string;
   problem: string;
+  problemOther: string;
 }
 
 export const SUBTYPE_OPTIONS: Record<string, string[]> = {
-  "บ่อน้ำตื้น/บ่อตอก/บ่อวง": ["บ่อน้ำตื้น", "บ่อตอก", "บ่อวง"],
+  "บ่อน้ำตื้น/บ่อตอก/บ่อวง": ["บ่อตื้น", "บ่อตอก", "บ่อวง"],
   "บ่อบาดาล/บ่อโยก": ["บ่อบาดาล", "บ่อโยก"],
   "หนอง/บึง/กุด": ["หนอง", "บึง", "กุด"],
   "อาคารชลศาสตร์": [
     "ฝาย",
-    "ประตูระบายน้ำ",
-    "สถานีสูบน้ำไฟฟ้า",
     "ทำนบดิน",
-    "ท่อระบายน้ำ",
-    "คลองส่งน้ำ",
-    "อื่นๆ",
+    "ประตูระบายน้ำ (ปตร.)",
+    "สถานีสูบน้ำไฟฟ้า",
+    "สถานีสูบน้ำพลังงานแสงอาทิตย์",
   ],
   "สระน้ำ/บ่อน้ำ/แก้มลิง (มนุษย์สร้าง)": ["สระน้ำ", "บ่อน้ำ", "แก้มลิง"],
   "พรุ/ทะเลสาบ/บ่อน้ำ": ["พรุ", "ทะเลสาบ", "บ่อน้ำ"],
@@ -53,10 +55,9 @@ export const SUBTYPE_OPTIONS: Record<string, string[]> = {
 
 export const PUMP_TYPES = [
   "ปั๊มซับเมอร์ส",
+  "ปั๊มแรงเหวี่ยง",
+  "ปั๊มชัก",
   "ปั๊มมือโยก",
-  "ปั๊มหอยโข่ง",
-  "ปั๊มโซลาร์เซลล์",
-  "ไม่มีเครื่องสูบ",
   "อื่นๆ",
 ];
 
@@ -66,18 +67,18 @@ export const CONDITION_OPTIONS = ["ใช้งานได้ปกติ", "�
 
 export const THAI_MONTHS = [
   "ตลอดทั้งปี",
-  "ม.ค.",
-  "ก.พ.",
-  "มี.ค.",
-  "เม.ย.",
-  "พ.ค.",
-  "มิ.ย.",
-  "ก.ค.",
-  "ส.ค.",
-  "ก.ย.",
-  "ต.ค.",
-  "พ.ย.",
-  "ธ.ค.",
+  "มกราคม",
+  "กุมภาพันธ์",
+  "มีนาคม",
+  "เมษายน",
+  "พฤษภาคม",
+  "มิถุนายน",
+  "กรกฎาคม",
+  "สิงหาคม",
+  "กันยายน",
+  "ตุลาคม",
+  "พฤศจิกายน",
+  "ธันวาคม",
 ];
 
 export const USAGE_OPTIONS = [
@@ -91,40 +92,132 @@ export const PROBLEM_CHIPS = [
   "ไม่มีปัญหา",
   "ปริมาณน้ำไม่เพียงพอ",
   "น้ำตื้นเขิน",
-  "วัชพืชปกคลุม",
-  "ระบบชำรุด",
-  "น้ำเค็ม",
-  "น้ำมีความขุ่น",
   "น้ำเน่าเสีย",
-  "น้ำมีสี/มีกลิ่น",
+  "วัชพืชปกคลุม",
+  "น้ำเค็ม",
+  "น้ำมีสี",
+  "น้ำมีกลิ่น",
+  "น้ำมีความขุ่น",
+  "ระบบชำรุด",
+  "วัชพืชอุดตัน",
+  "อื่นๆ",
 ];
 
-interface Props {
-  data: WaterSurveyData;
-  onChange: (patch: Partial<WaterSurveyData>) => void;
-  onDimensionChange: (field: "width" | "length" | "depth", value: string) => void;
+/**
+ * Matches Epicollect5 branching: สถานีสูบน้ำไฟฟ้า and สถานีสูบน้ำพลังงานแสงอาทิตย์
+ * jump straight from subtype -> usage -> problem -> photo -> GPS (skipping dimensions/well step).
+ */
+export function isPumpStationSubType(waterType: string, subType: string): boolean {
+  return (
+    waterType === "อาคารชลศาสตร์" &&
+    (subType === "สถานีสูบน้ำไฟฟ้า" || subType === "สถานีสูบน้ำพลังงานแสงอาทิตย์")
+  );
 }
 
-export default function WaterTypeSurveyFields({
+export function hasWaterSpecStep(waterType: string, subType: string): boolean {
+  if (!waterType) return true;
+  return !isPumpStationSubType(waterType, subType);
+}
+
+/**
+ * Thumb-friendly Epicollect5-style numeric stepper (- [ value ] +) with direct decimal typing.
+ */
+export function StepperNumberInput({
+  label,
+  value,
+  onChange,
+  required = false,
+  highlight = false,
+  step = 1,
+  min = 0,
+  placeholder = "0",
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  required?: boolean;
+  highlight?: boolean;
+  step?: number;
+  min?: number;
+  placeholder?: string;
+}) {
+  const adjust = (delta: number) => {
+    const cur = value === "" ? 0 : Number(value);
+    if (!Number.isFinite(cur)) {
+      onChange(String(Math.max(min, delta)));
+      return;
+    }
+    const next = Math.max(min, Math.round((cur + delta) * 100) / 100);
+    onChange(String(next));
+  };
+
+  return (
+    <div>
+      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+        {label} {required && <span className="text-rose-600">*</span>}
+      </label>
+      <div
+        className={`flex items-stretch rounded-xl border overflow-hidden ${
+          highlight
+            ? "border-hydro-300 bg-hydro-50/40"
+            : "border-slate-300 bg-white"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => adjust(-step)}
+          className="w-11 shrink-0 flex items-center justify-center bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border-r border-slate-200 text-slate-700"
+          aria-label={`ลด ${label}`}
+        >
+          <Minus className="w-4 h-4" />
+        </button>
+        <input
+          type="number"
+          step="any"
+          inputMode="decimal"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className={`w-full h-11 px-2 text-center text-sm tabular-nums bg-transparent focus:outline-none ${
+            highlight ? "font-bold text-navy-900" : "font-medium text-slate-900"
+          }`}
+        />
+        <button
+          type="button"
+          onClick={() => adjust(step)}
+          className="w-11 shrink-0 flex items-center justify-center bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border-l border-slate-200 text-slate-700"
+          aria-label={`เพิ่ม ${label}`}
+        >
+          <Plus className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Step 2 for WATER_SOURCE: Dynamic type-specific specifications
+ * (Dimensions W×L×D, Shallow Well, Borehole, Hydraulic Structure, or Village Waterworks)
+ */
+export function WaterTypeSpecStep({
   data,
   onChange,
   onDimensionChange,
-}: Props) {
+}: {
+  data: WaterSurveyData;
+  onChange: (patch: Partial<WaterSurveyData>) => void;
+  onDimensionChange: (field: "width" | "length" | "depth", value: string) => void;
+}) {
   const wt = data.waterType;
-  const subTypes = SUBTYPE_OPTIONS[wt] ?? [];
-
   const isShallowWell = wt === "บ่อน้ำตื้น/บ่อตอก/บ่อวง";
   const isBorehole = wt === "บ่อบาดาล/บ่อโยก";
   const isHydraulic = wt === "อาคารชลศาสตร์";
   const isWaterworks = wt === "ระบบประปาหมู่บ้าน";
-  const isPumpStation = isHydraulic && data.subType === "สถานีสูบน้ำไฟฟ้า";
   const isWaterworksGroundwater =
     isWaterworks && (data.rawWaterOrigin === "" || data.rawWaterOrigin.includes("น้ำบาดาล"));
 
-  const showDimensions =
-    !isShallowWell && !isBorehole && !isWaterworks && !isPumpStation;
-  const showPumpSchedule =
-    isShallowWell || isBorehole || isPumpStation || isWaterworksGroundwater;
+  const showDimensions = !isShallowWell && !isBorehole && !isWaterworks;
+  const showPumpSchedule = isShallowWell || isBorehole || isWaterworksGroundwater;
 
   const toggleMonth = (m: string) => {
     const cur = data.pumpingMonths || [];
@@ -139,87 +232,46 @@ export default function WaterTypeSurveyFields({
     onChange({ pumpingMonths: next });
   };
 
-  const selectedProblems = (data.problem || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const toggleProblemChip = (chip: string) => {
-    if (chip === "ไม่มีปัญหา") {
-      onChange({ problem: selectedProblems.includes("ไม่มีปัญหา") ? "" : "ไม่มีปัญหา" });
-      return;
-    }
-    const withoutNone = selectedProblems.filter((p) => p !== "ไม่มีปัญหา");
-    const next = withoutNone.includes(chip)
-      ? withoutNone.filter((p) => p !== chip)
-      : [...withoutNone, chip];
-    onChange({ problem: next.join(", ") });
-  };
-
   return (
     <div className="space-y-4">
-      {/* Sub-Type selector when waterType has sub-categories */}
-      {subTypes.length > 0 && (
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
-          <label className="block text-xs font-semibold text-navy-900">
-            ลักษณะย่อยของ {wt}
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {subTypes.map((st) => {
-              const active = data.subType === st;
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => onChange({ subType: st })}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                    active
-                      ? "bg-navy-900 text-white border-navy-900"
-                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                  }`}
-                >
-                  {st}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* A. Surface water & non-pump hydraulic structures: W x L x D + Volume */}
+      {/* A. Surface water & non-pump hydraulic structures: W × L × D + Volume */}
       {showDimensions && (
-        <div className="space-y-3">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-card">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              ขนาดและปริมาตรเก็บกัก (คำนวณปริมาตรอัตโนมัติ)
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <FieldNum
-                label="ความกว้าง (ม.)"
-                value={data.width}
-                onChange={(v) => onDimensionChange("width", v)}
-              />
-              <FieldNum
-                label="ความยาว (ม.)"
-                value={data.length}
-                onChange={(v) => onDimensionChange("length", v)}
-              />
-              <FieldNum
-                label={isHydraulic ? "ความลึก/สูง (ม.)" : "ความลึก (ม.)"}
-                value={data.depth}
-                onChange={(v) => onDimensionChange("depth", v)}
-              />
-              <FieldNum
-                label="ปริมาตร (ลบ.ม.)"
-                value={data.volume}
-                onChange={(v) => onChange({ volume: v })}
-                highlight
-              />
-            </div>
+            <h2 className="text-sm font-bold text-navy-900">
+              ขนาดของแหล่งน้ำ ({data.subType || wt})
+            </h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              กรอกกว้าง × ยาว × ลึก ระบบจะคำนวณปริมาตรกักเก็บ (ลบ.ม.) ให้อัตโนมัติ
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <StepperNumberInput
+              label="ขนาดความกว้าง (เมตร)"
+              value={data.width}
+              onChange={(v) => onDimensionChange("width", v)}
+            />
+            <StepperNumberInput
+              label="ขนาดความยาว (เมตร)"
+              value={data.length}
+              onChange={(v) => onDimensionChange("length", v)}
+            />
+            <StepperNumberInput
+              label={isHydraulic ? "ขนาดความลึก / ความสูง (เมตร)" : "ขนาดความลึก (เมตร)"}
+              value={data.depth}
+              onChange={(v) => onDimensionChange("depth", v)}
+            />
+            <StepperNumberInput
+              label="ปริมาตรเก็บกักโดยประมาณ (ลบ.ม.)"
+              value={data.volume}
+              onChange={(v) => onChange({ volume: v })}
+              highlight
+            />
           </div>
 
           {isHydraulic && (
-            <div>
+            <div className="pt-1">
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 สภาพการใช้งานอาคารชลศาสตร์
               </label>
@@ -229,7 +281,7 @@ export default function WaterTypeSurveyFields({
                     key={c}
                     type="button"
                     onClick={() => onChange({ conditionStatus: c })}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                    className={`px-3 py-2 rounded-xl text-xs font-semibold border transition ${
                       data.conditionStatus === c
                         ? "bg-hydro-600 text-white border-hydro-600"
                         : "bg-slate-50 text-slate-700 border-slate-200"
@@ -246,11 +298,12 @@ export default function WaterTypeSurveyFields({
 
       {/* B. Village Waterworks (ระบบประปาหมู่บ้าน) */}
       {isWaterworks && (
-        <div className="rounded-xl bg-sky-50/60 border border-sky-200/80 p-3.5 space-y-3">
-          <div className="text-xs font-bold text-navy-900">ข้อมูลระบบประปาหมู่บ้าน</div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-card">
+          <h2 className="text-sm font-bold text-navy-900">ข้อมูลระบบประปาหมู่บ้าน</h2>
+
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              แหล่งน้ำต้นทุน
+              แหล่งน้ำต้นทุน <span className="text-rose-600">*</span>
             </label>
             <div className="flex flex-wrap gap-1.5">
               {RAW_WATER_ORIGINS.map((origin) => (
@@ -258,10 +311,10 @@ export default function WaterTypeSurveyFields({
                   key={origin}
                   type="button"
                   onClick={() => onChange({ rawWaterOrigin: origin })}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
                     data.rawWaterOrigin === origin
                       ? "bg-hydro-600 text-white border-hydro-600"
-                      : "bg-white text-slate-700 border-slate-200"
+                      : "bg-slate-50 text-slate-700 border-slate-200"
                   }`}
                 >
                   {origin}
@@ -269,19 +322,21 @@ export default function WaterTypeSurveyFields({
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <FieldNum
-              label="ความจุหอถัง/ถังเก็บน้ำ (ลบ.ม.)"
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <StepperNumberInput
+              label="ความจุหอถัง / ถังเก็บน้ำ (ลบ.ม.)"
               value={data.tankCapacityM3}
               onChange={(v) => onChange({ tankCapacityM3: v, volume: v })}
               highlight
             />
-            <FieldNum
-              label="ครัวเรือนที่ได้รับประโยชน์"
+            <StepperNumberInput
+              label="จำนวนครัวเรือนที่ได้รับประโยชน์"
               value={data.benefitHouseholds}
               onChange={(v) => onChange({ benefitHouseholds: v })}
             />
           </div>
+
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
               สภาพระบบประปา
@@ -292,10 +347,10 @@ export default function WaterTypeSurveyFields({
                   key={c}
                   type="button"
                   onClick={() => onChange({ conditionStatus: c })}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold border transition ${
                     data.conditionStatus === c
                       ? "bg-navy-900 text-white border-navy-900"
-                      : "bg-white text-slate-700 border-slate-200"
+                      : "bg-slate-50 text-slate-700 border-slate-200"
                   }`}
                 >
                   {c}
@@ -306,19 +361,20 @@ export default function WaterTypeSurveyFields({
         </div>
       )}
 
-      {/* C. Shallow Well specific fields (บ่อน้ำตื้น/บ่อตอก/บ่อวง) */}
+      {/* C. Shallow Well specific fields (บ่อตื้น / บ่อตอก / บ่อวง) */}
       {isShallowWell && (
-        <div className="rounded-xl bg-violet-50/60 border border-violet-200/80 p-3.5 space-y-3">
-          <div className="text-xs font-bold text-navy-900">
-            ขนาดบ่อน้ำตื้น / บ่อตอก / บ่อวง
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <FieldNum
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
+          <h2 className="text-sm font-bold text-navy-900">
+            ขนาดบ่อน้ำ ({data.subType || "บ่อตื้น/บ่อตอก/บ่อวง"})
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <StepperNumberInput
               label="เส้นผ่านศูนย์กลางบ่อ (เมตร)"
               value={data.wellDiameterM}
               onChange={(v) => onChange({ wellDiameterM: v })}
+              step={0.5}
             />
-            <FieldNum
+            <StepperNumberInput
               label="ความลึกจากผิวน้ำ (เมตร)"
               value={data.depthFromWaterM}
               onChange={(v) => onChange({ depthFromWaterM: v })}
@@ -327,62 +383,79 @@ export default function WaterTypeSurveyFields({
         </div>
       )}
 
-      {/* D. Pump & Borehole Specs + Pumping Schedule (Shallow Well, Borehole, Pump Station, Groundwater Waterworks) */}
+      {/* D. Pump & Borehole Specs + Pumping Schedule (Epicollect5 exact) */}
       {showPumpSchedule && (
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
-          <div className="text-xs font-bold text-navy-900">
-            {isPumpStation
-              ? "ข้อมูลเครื่องสูบน้ำและการสูบน้ำ (สถานีสูบน้ำไฟฟ้า)"
-              : "ข้อมูลเครื่องสูบน้ำ ขนาดบ่อ และการใช้งานสูบน้ำ"}
-          </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-card">
+          <h2 className="text-sm font-bold text-navy-900">
+            ข้อมูลเครื่องสูบน้ำ ขนาดบ่อ และการใช้สูบน้ำ
+          </h2>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              ชนิดเครื่องสูบ
+              ชนิดของเครื่องสูบ
             </label>
-            <div className="flex flex-wrap gap-1.5">
-              {PUMP_TYPES.map((pt) => (
-                <button
-                  key={pt}
-                  type="button"
-                  onClick={() => onChange({ pumpType: pt })}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                    data.pumpType === pt
-                      ? "bg-hydro-600 text-white border-hydro-600"
-                      : "bg-white text-slate-700 border-slate-200"
-                  }`}
-                >
-                  {pt}
-                </button>
-              ))}
+            <div className="space-y-1.5">
+              {PUMP_TYPES.map((pt) => {
+                const active = data.pumpType === pt;
+                return (
+                  <button
+                    key={pt}
+                    type="button"
+                    onClick={() => onChange({ pumpType: pt })}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition ${
+                      active
+                        ? "bg-hydro-50 border-hydro-600 text-navy-900"
+                        : "bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span>{pt}</span>
+                    <span
+                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                        active ? "border-hydro-600 bg-hydro-600" : "border-slate-300 bg-white"
+                      }`}
+                    >
+                      {active && <span className="w-2 h-2 rounded-full bg-white" />}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            <FieldNum
-              label="ขนาดเครื่องสูบ (แรงม้า)"
-              value={data.pumpHorsepower}
-              onChange={(v) => onChange({ pumpHorsepower: v })}
-            />
-            {!isPumpStation && (
-              <>
-                <FieldNum
-                  label="ขนาดบ่อ (นิ้ว)"
-                  value={data.boreholeDiameterInch}
-                  onChange={(v) => onChange({ boreholeDiameterInch: v })}
-                />
-                <FieldNum
-                  label="ความลึกบ่อ (เมตร)"
-                  value={data.wellDepthM}
-                  onChange={(v) => onChange({ wellDepthM: v, depth: v })}
-                />
-              </>
+            {data.pumpType === "อื่นๆ" && (
+              <input
+                type="text"
+                value={data.pumpTypeOther}
+                onChange={(e) => onChange({ pumpTypeOther: e.target.value })}
+                placeholder="ระบุชนิดเครื่องสูบเพิ่มเติม..."
+                className="mt-2 w-full h-10 px-3 rounded-xl border border-slate-300 text-sm focus:border-hydro-600 focus:outline-none"
+              />
             )}
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <StepperNumberInput
+              label="ขนาดเครื่องสูบ (แรงม้า)"
+              value={data.pumpHorsepower}
+              onChange={(v) => onChange({ pumpHorsepower: v })}
+              step={0.5}
+            />
+            <StepperNumberInput
+              label="ขนาดบ่อ (นิ้ว)"
+              value={data.boreholeDiameterInch}
+              onChange={(v) => onChange({ boreholeDiameterInch: v })}
+              required={isShallowWell || isBorehole}
+            />
+            <StepperNumberInput
+              label="ความลึกบ่อ (เมตร)"
+              value={data.wellDepthM}
+              onChange={(v) => onChange({ wellDepthM: v, depth: v })}
+              required={isShallowWell || isBorehole}
+            />
+          </div>
+
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              เดือนที่ใช้สูบน้ำ (เลือกได้มากกว่า 1 เดือน)
+              เดือนที่ใช้สูบน้ำ (เลือกได้มากกว่า 1 ข้อ){" "}
+              {(isShallowWell || isBorehole) && <span className="text-rose-600">*</span>}
             </label>
             <div className="flex flex-wrap gap-1.5">
               {THAI_MONTHS.map((m) => {
@@ -392,10 +465,10 @@ export default function WaterTypeSurveyFields({
                     key={m}
                     type="button"
                     onClick={() => toggleMonth(m)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
                       active
                         ? "bg-navy-900 text-white border-navy-900"
-                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
                     {m}
@@ -405,145 +478,162 @@ export default function WaterTypeSurveyFields({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <FieldNum
-              label="ใช้สูบน้ำเฉลี่ยเดือนละ (วัน)"
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <StepperNumberInput
+              label="ใช้สูบน้ำเฉลี่ยเดือนละกี่วัน"
               value={data.pumpingDaysPerMonth}
               onChange={(v) => onChange({ pumpingDaysPerMonth: v })}
+              required={isShallowWell || isBorehole}
             />
-            <FieldNum
+            <StepperNumberInput
               label="ใช้สูบน้ำเฉลี่ยวันละ (ชั่วโมง)"
               value={data.pumpingHoursPerDay}
               onChange={(v) => onChange({ pumpingHoursPerDay: v })}
+              required={isShallowWell || isBorehole}
             />
           </div>
-
-          {isPumpStation && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                สภาพการใช้งานสถานีสูบน้ำ
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {CONDITION_OPTIONS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => onChange({ conditionStatus: c })}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                      data.conditionStatus === c
-                        ? "bg-hydro-600 text-white border-hydro-600"
-                        : "bg-white text-slate-700 border-slate-200"
-                    }`}
-                  >
-                    {c}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
+    </div>
+  );
+}
 
-      {/* E. Common Bottom Questions (Exact Epicollect5 Order: Q30 -> Q31 -> Q32) */}
-      <div>
-        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-          ลักษณะการใช้ประโยชน์
-        </label>
-        <div className="flex flex-wrap gap-1.5">
-          {USAGE_OPTIONS.map((u) => (
-            <button
-              key={u}
-              type="button"
-              onClick={() => onChange({ usage: u })}
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
-                data.usage === u
-                  ? "bg-hydro-600 text-white border-hydro-600"
-                  : "bg-slate-50 text-slate-700 border-slate-200"
-              }`}
-            >
-              {u}
-            </button>
-          ))}
+/**
+ * Step 3 for WATER_SOURCE (or Step 2 for Pumping Stations):
+ * Usage + Usage Description + Exact 12-checkbox Problem Status
+ */
+export function WaterUsageProblemStep({
+  data,
+  onChange,
+}: {
+  data: WaterSurveyData;
+  onChange: (patch: Partial<WaterSurveyData>) => void;
+}) {
+  const selectedProblems = (data.problem || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const toggleProblemChip = (chip: string) => {
+    if (chip === "ไม่มีปัญหา") {
+      onChange({
+        problem: selectedProblems.includes("ไม่มีปัญหา") ? "" : "ไม่มีปัญหา",
+        problemOther: "",
+      });
+      return;
+    }
+    const withoutNone = selectedProblems.filter((p) => p !== "ไม่มีปัญหา");
+    const next = withoutNone.includes(chip)
+      ? withoutNone.filter((p) => p !== chip)
+      : [...withoutNone, chip];
+    onChange({ problem: next.join(", ") });
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* ลักษณะการใช้ประโยชน์ */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
+        <div>
+          <h2 className="text-sm font-bold text-navy-900">
+            ลักษณะการใช้ประโยชน์ <span className="text-rose-600">*</span>
+          </h2>
+          <p className="text-[11px] text-slate-500 mt-0.5">เลือก 1 ข้อที่ตรงกับการใช้งานหลัก</p>
+        </div>
+
+        <div className="space-y-1.5">
+          {USAGE_OPTIONS.map((u) => {
+            const active = data.usage === u;
+            return (
+              <button
+                key={u}
+                type="button"
+                onClick={() => onChange({ usage: u })}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition ${
+                  active
+                    ? "bg-hydro-50 border-hydro-600 text-navy-900"
+                    : "bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span>{u}</span>
+                <span
+                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                    active ? "border-hydro-600 bg-hydro-600" : "border-slate-300 bg-white"
+                  }`}
+                >
+                  {active && <span className="w-2 h-2 rounded-full bg-white" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pt-1">
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            อธิบายลักษณะการใช้ประโยชน์ (เช่น ปลูกอ้อย ทำนา ใช้ในครัวเรือน)
+          </label>
+          <input
+            type="text"
+            value={data.usageDesc}
+            onChange={(e) => onChange({ usageDesc: e.target.value })}
+            placeholder="พิมพ์คำอธิบายเพิ่มเติม..."
+            className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:border-hydro-600 focus:outline-none"
+          />
         </div>
       </div>
 
-      <div>
-        <label className="block text-xs font-semibold text-slate-700 mb-1">
-          อธิบายลักษณะการใช้ประโยชน์
-        </label>
-        <input
-          type="text"
-          value={data.usageDesc}
-          onChange={(e) => onChange({ usageDesc: e.target.value })}
-          placeholder="เช่น ทำนาปลูกข้าว, ใช้ในครัวเรือน, สูบทำน้ำประปาหมู่บ้าน"
-          className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:border-hydro-600 focus:outline-none"
-        />
-      </div>
+      {/* สถานการณ์ปัญหาปัจจุบันที่พบ (12 checkboxes exact from Epicollect5) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
+        <div>
+          <h2 className="text-sm font-bold text-navy-900">
+            สถานการณ์ปัญหาปัจจุบันที่พบ (เลือกได้มากกว่า 1 ข้อ){" "}
+            <span className="text-rose-600">*</span>
+          </h2>
+        </div>
 
-      <div>
-        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-          สถานการณ์ปัญหาปัจจุบัน (เลือกได้มากกว่า 1 ข้อ)
-        </label>
-        <div className="flex flex-wrap gap-1.5 mb-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           {PROBLEM_CHIPS.map((chip) => {
             const active = selectedProblems.includes(chip);
+            const isNone = chip === "ไม่มีปัญหา";
             return (
               <button
                 key={chip}
                 type="button"
                 onClick={() => toggleProblemChip(chip)}
-                className={`px-2.5 py-1 rounded-xl text-xs font-medium border transition ${
+                className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition ${
                   active
-                    ? chip === "ไม่มีปัญหา"
-                      ? "bg-emerald-600 text-white border-emerald-600"
-                      : "bg-amber-600 text-white border-amber-600"
-                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    ? isNone
+                      ? "bg-emerald-50 border-emerald-500 text-emerald-900"
+                      : "bg-amber-50 border-amber-500 text-amber-950"
+                    : "bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100"
                 }`}
               >
-                {chip}
+                <span>{chip}</span>
+                <span
+                  className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 ${
+                    active
+                      ? isNone
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-amber-600 bg-amber-600 text-white"
+                      : "border-slate-300 bg-white"
+                  }`}
+                >
+                  {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                </span>
               </button>
             );
           })}
         </div>
-        <textarea
-          rows={2}
-          value={data.problem}
-          onChange={(e) => onChange({ problem: e.target.value })}
-          placeholder="หรือพิมพ์รายละเอียดสถานการณ์ปัญหาเพิ่มเติม..."
-          className="w-full p-3 rounded-xl border border-slate-200 text-sm focus:border-hydro-600 focus:outline-none"
-        />
-      </div>
-    </div>
-  );
-}
 
-function FieldNum({
-  label,
-  value,
-  onChange,
-  highlight = false,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  highlight?: boolean;
-}) {
-  return (
-    <div>
-      <label className="block text-[11px] font-semibold text-slate-500 mb-1">{label}</label>
-      <input
-        type="number"
-        step="any"
-        inputMode="decimal"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="0"
-        className={`w-full h-10 px-2.5 rounded-xl border text-sm tabular-nums focus:outline-none ${
-          highlight
-            ? "border-hydro-300 bg-hydro-50/40 font-bold text-navy-900 focus:border-hydro-600"
-            : "border-slate-200 bg-white focus:border-hydro-600"
-        }`}
-      />
+        {selectedProblems.includes("อื่นๆ") && (
+          <input
+            type="text"
+            value={data.problemOther}
+            onChange={(e) => onChange({ problemOther: e.target.value })}
+            placeholder="ระบุสถานการณ์ปัญหาอื่นๆ เพิ่มเติม..."
+            className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm focus:border-hydro-600 focus:outline-none"
+          />
+        )}
+      </div>
     </div>
   );
 }

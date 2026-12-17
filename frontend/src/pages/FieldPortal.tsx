@@ -22,6 +22,8 @@ import {
   Loader2,
   Smartphone,
   Trash2,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   adminLogin,
@@ -44,8 +46,11 @@ import {
 import { compressPhotoFile } from "../lib/imageCompress";
 import GpsPinPicker from "../components/Map/GpsPinPicker";
 import InstallAppPrompt from "../components/Field/InstallAppPrompt";
-import WaterTypeSurveyFields, {
+import {
   SUBTYPE_OPTIONS,
+  WaterTypeSpecStep,
+  WaterUsageProblemStep,
+  hasWaterSpecStep,
 } from "../components/Field/WaterTypeSurveyFields";
 import {
   formatNumber,
@@ -73,6 +78,7 @@ const EMPTY_FORM = {
   wellDiameterM: "",
   depthFromWaterM: "",
   pumpType: "",
+  pumpTypeOther: "",
   pumpHorsepower: "",
   boreholeDiameterInch: "",
   wellDepthM: "",
@@ -86,6 +92,7 @@ const EMPTY_FORM = {
   usage: "",
   usageDesc: "",
   problem: "",
+  problemOther: "",
   // Water problem
   category: "น้ำเพื่อการผลิต",
   desc: "",
@@ -125,6 +132,7 @@ export default function FieldPortal() {
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [customVillageMode, setCustomVillageMode] = useState(false);
+  const [wizardStep, setWizardStep] = useState(0);
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
   const [photoPath, setPhotoPath] = useState<string | null>(null);
@@ -260,6 +268,8 @@ export default function FieldPortal() {
     setActionType("CREATE");
     setTargetRecordId(null);
     setRevisingSubmission(null);
+    setCustomVillageMode(false);
+    setWizardStep(0);
     setDraftSavedAt("");
     localStorage.removeItem(DRAFT_KEY);
   };
@@ -296,6 +306,14 @@ export default function FieldPortal() {
 
   const buildPayload = (): Record<string, unknown> => {
     if (entityType === "WATER_SOURCE") {
+      const resolvedPumpType =
+        form.pumpType === "อื่นๆ" && form.pumpTypeOther.trim()
+          ? `อื่นๆ (${form.pumpTypeOther.trim()})`
+          : form.pumpType.trim() || null;
+      const resolvedProblem =
+        form.problem.includes("อื่นๆ") && form.problemOther.trim()
+          ? form.problem.replace("อื่นๆ", `อื่นๆ (${form.problemOther.trim()})`)
+          : form.problem.trim();
       return {
         waterName: form.waterName.trim(),
         waterType: form.waterType,
@@ -308,7 +326,7 @@ export default function FieldPortal() {
         volume: form.volume ? Number(form.volume) : 0,
         wellDiameterM: form.wellDiameterM ? Number(form.wellDiameterM) : null,
         depthFromWaterM: form.depthFromWaterM ? Number(form.depthFromWaterM) : null,
-        pumpType: form.pumpType.trim() || null,
+        pumpType: resolvedPumpType,
         pumpHorsepower: form.pumpHorsepower ? Number(form.pumpHorsepower) : null,
         boreholeDiameterInch: form.boreholeDiameterInch ? Number(form.boreholeDiameterInch) : null,
         wellDepthM: form.wellDepthM ? Number(form.wellDepthM) : null,
@@ -321,7 +339,7 @@ export default function FieldPortal() {
         conditionStatus: form.conditionStatus.trim() || null,
         usage: form.usage.trim(),
         usageDesc: form.usageDesc.trim(),
-        problem: form.problem.trim(),
+        problem: resolvedProblem,
       };
     }
     if (entityType === "WATER_PROBLEM") {
@@ -454,6 +472,7 @@ export default function FieldPortal() {
       waterSourceName: String(p.waterSourceName || ""),
     });
     setTab("collect");
+    setWizardStep(0);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -481,6 +500,7 @@ export default function FieldPortal() {
       problem: w.problem,
     });
     setTab("collect");
+    setWizardStep(0);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -504,6 +524,7 @@ export default function FieldPortal() {
       occurrencePeriod: p.occurrencePeriod,
     });
     setTab("collect");
+    setWizardStep(0);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -531,6 +552,7 @@ export default function FieldPortal() {
       waterSourceName: p.waterSourceName,
     });
     setTab("collect");
+    setWizardStep(0);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -625,6 +647,81 @@ export default function FieldPortal() {
   const visibleSubmissions = subFilter
     ? submissions.filter((s) => s.status === subFilter)
     : submissions;
+
+  type WizardStepKey = "basic" | "specs" | "usage" | "media";
+  const wizardSteps: Array<{ key: WizardStepKey; label: string }> =
+    entityType === "WATER_SOURCE"
+      ? hasWaterSpecStep(form.waterType, form.subType)
+        ? [
+            { key: "basic", label: "พื้นที่/ประเภท" },
+            { key: "specs", label: "ขนาด/ข้อมูลบ่อ" },
+            { key: "usage", label: "การใช้/ปัญหา" },
+            { key: "media", label: "ภาพ/พิกัด" },
+          ]
+        : [
+            { key: "basic", label: "พื้นที่/ประเภท" },
+            { key: "usage", label: "การใช้/ปัญหา" },
+            { key: "media", label: "ภาพ/พิกัด" },
+          ]
+      : [
+          { key: "basic", label: "ข้อมูลหลัก" },
+          { key: "media", label: "ภาพ/พิกัด" },
+        ];
+
+  const safeStepIdx = Math.min(wizardStep, wizardSteps.length - 1);
+  const currentStepKey = wizardSteps[safeStepIdx]?.key ?? "basic";
+  const isFirstStep = safeStepIdx === 0;
+  const isLastStep = safeStepIdx === wizardSteps.length - 1;
+
+  const validateStep = (stepKey: WizardStepKey): string | null => {
+    if (stepKey === "basic") {
+      if (entityType === "WATER_SOURCE") {
+        if (!form.waterName.trim()) return "กรุณาระบุชื่อแหล่งน้ำ";
+        if (!form.waterType) return "กรุณาเลือกประเภทแหล่งน้ำ";
+        const subOpts = SUBTYPE_OPTIONS[form.waterType];
+        if (subOpts && subOpts.length > 0 && !form.subType) {
+          return `กรุณาเลือกลักษณะย่อยของ ${form.waterType}`;
+        }
+      } else if (entityType === "WATER_PROBLEM") {
+        if (!form.desc.trim()) return "กรุณาระบุรายละเอียดพื้นที่และลักษณะปัญหา";
+      } else if (entityType === "PROJECT") {
+        if (!form.projectName.trim()) return "กรุณาระบุชื่อโครงการ";
+      }
+    }
+    if (stepKey === "specs" && entityType === "WATER_SOURCE") {
+      const isWell =
+        form.waterType === "บ่อน้ำตื้น/บ่อตอก/บ่อวง" || form.waterType === "บ่อบาดาล/บ่อโยก";
+      if (isWell) {
+        if (!form.boreholeDiameterInch) return "กรุณาระบุขนาดบ่อ (นิ้ว)";
+        if (!form.wellDepthM) return "กรุณาระบุความลึกบ่อ (เมตร)";
+        if (!form.pumpingMonths || form.pumpingMonths.length === 0) {
+          return "กรุณาเลือกเดือนที่ใช้สูบน้ำอย่างน้อย 1 ข้อ";
+        }
+        if (!form.pumpingDaysPerMonth) return "กรุณาระบุจำนวนวันที่ใช้สูบน้ำเฉลี่ยต่อเดือน";
+        if (!form.pumpingHoursPerDay) return "กรุณาระบุจำนวนชั่วโมงที่ใช้สูบน้ำเฉลี่ยต่อวัน";
+      }
+    }
+    if (stepKey === "usage" && entityType === "WATER_SOURCE") {
+      if (!form.usage.trim()) return "กรุณาเลือกลักษณะการใช้ประโยชน์";
+      if (!form.problem.trim()) return "กรุณาเลือกสถานการณ์ปัญหาปัจจุบันอย่างน้อย 1 ข้อ";
+    }
+    return null;
+  };
+
+  const goNextStep = () => {
+    const err = validateStep(currentStepKey);
+    if (err) {
+      notify("err", err);
+      return;
+    }
+    setWizardStep((s) => Math.min(s + 1, wizardSteps.length - 1));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const goPrevStep = () => {
+    setWizardStep((s) => Math.max(0, s - 1));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 pb-24 sm:pb-12">
@@ -801,7 +898,10 @@ export default function FieldPortal() {
                   <button
                     key={type}
                     type="button"
-                    onClick={() => setEntityType(type)}
+                    onClick={() => {
+                      setEntityType(type);
+                      setWizardStep(0);
+                    }}
                     className={`p-3 rounded-xl border text-center transition flex flex-col items-center gap-1.5 ${
                       entityType === type
                         ? "bg-navy-900 text-white border-navy-900 shadow-sm"
@@ -815,131 +915,150 @@ export default function FieldPortal() {
               </div>
             )}
 
-            {/* Step 1: 1-Tap Camera / Photo Upload */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-navy-900">1. ภาพถ่ายสถานที่จริง</h2>
-                {photoUrl && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPhotoPath(null);
-                      setPhotoUrl("");
-                    }}
-                    className="text-xs text-rose-600 inline-flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    ลบรูป
-                  </button>
-                )}
+            {/* Wizard Progress Bar & Clickable Step Pills */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-card space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-navy-900">
+                  ขั้นตอนที่ {safeStepIdx + 1} / {wizardSteps.length}:{" "}
+                  <span className="text-hydro-700">{wizardSteps[safeStepIdx]?.label}</span>
+                </span>
+                <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                  {Math.round(((safeStepIdx + 1) / wizardSteps.length) * 100)}%
+                </span>
               </div>
-
-              {photoUrl ? (
-                <div className="relative rounded-xl overflow-hidden border border-slate-200 aspect-[16/10] bg-slate-100">
-                  <img src={photoUrl} alt="ภาพถ่ายภาคสนาม" className="w-full h-full object-cover" />
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <label className="h-24 rounded-xl border-2 border-dashed border-hydro-300 bg-hydro-50/50 hover:bg-hydro-50 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-hydro-700 transition">
-                    {photoBusy ? (
-                      <Loader2 className="w-6 h-6 animate-spin" />
-                    ) : (
-                      <Camera className="w-6 h-6" />
-                    )}
-                    <span className="text-xs font-bold">ถ่ายรูปด้วยกล้อง</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="hidden"
-                      onChange={(e) => handlePhotoSelected(e.target.files?.[0])}
-                    />
-                  </label>
-
-                  <label className="h-24 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-slate-600 transition">
-                    <Upload className="w-6 h-6" />
-                    <span className="text-xs font-bold">เลือกจากคลังภาพ</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handlePhotoSelected(e.target.files?.[0])}
-                    />
-                  </label>
-                </div>
-              )}
-              <p className="text-[11px] text-slate-400">
-                ระบบย่อขนาดภาพอัตโนมัติบนมือถือเพื่อให้ส่งได้เร็วแม้สัญญาณ 4G อ่อน
-              </p>
-            </div>
-
-            {/* Step 2: GPS & Interactive Tambon Pin Picker */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
-              <h2 className="text-sm font-bold text-navy-900">2. ตำแหน่งพิกัด GPS</h2>
-              <GpsPinPicker
-                lat={lat}
-                lng={lng}
-                boundary={ctx.boundary}
-                onChange={(nextLat, nextLng) => {
-                  setLat(nextLat);
-                  setLng(nextLng);
-                }}
-              />
-            </div>
-
-            {/* Step 3: Village Dropdown (Pre-loaded for Officer's Tambon) */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
-              <h2 className="text-sm font-bold text-navy-900">
-                3. หมู่บ้านในตำบล{ctx.tambon.subdistrict}
-              </h2>
-              {ctx.villages.length > 0 ? (
-                <div className="space-y-2.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      เลือกหมู่บ้าน *
-                    </label>
-                    <select
-                      value={
-                        customVillageMode
-                          ? "__custom__"
-                          : ctx.villages.some(
-                                (v) => String(v.mooNo) === form.mooNo && v.nameTh === form.village,
-                              )
-                            ? `${form.mooNo}|${form.village}`
-                            : ""
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === "__custom__") {
-                          setCustomVillageMode(true);
-                          return;
-                        }
-                        setCustomVillageMode(false);
-                        if (!val) {
-                          setForm((prev) => ({ ...prev, mooNo: "", village: "" }));
-                          return;
-                        }
-                        const [mNo, ...rest] = val.split("|");
-                        setForm((prev) => ({
-                          ...prev,
-                          mooNo: mNo,
-                          village: rest.join("|"),
-                        }));
+              <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-hydro-600 rounded-full transition-all duration-300"
+                  style={{ width: `${((safeStepIdx + 1) / wizardSteps.length) * 100}%` }}
+                />
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {wizardSteps.map((st, idx) => {
+                  const active = idx === safeStepIdx;
+                  const done = idx < safeStepIdx;
+                  return (
+                    <button
+                      key={st.key}
+                      type="button"
+                      onClick={() => {
+                        setWizardStep(idx);
+                        window.scrollTo({ top: 0, behavior: "smooth" });
                       }}
-                      className="w-full h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 focus:border-hydro-600 focus:outline-none"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap border transition ${
+                        active
+                          ? "bg-navy-900 text-white border-navy-900"
+                          : done
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                            : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100"
+                      }`}
                     >
-                      <option value="">-- เลือกหมู่บ้านในตำบล{ctx.tambon.subdistrict} --</option>
-                      {ctx.villages.map((v) => (
-                        <option key={v.id} value={`${v.mooNo}|${v.nameTh}`}>
-                          หมู่ที่ {v.mooNo} {v.nameTh}
-                        </option>
-                      ))}
-                      <option value="__custom__">+ อื่นๆ (พิมพ์ชื่อหมู่บ้านเอง)</option>
-                    </select>
-                  </div>
+                      <span
+                        className={`w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center ${
+                          active
+                            ? "bg-white/20 text-white"
+                            : done
+                              ? "bg-emerald-600 text-white"
+                              : "bg-slate-200 text-slate-600"
+                        }`}
+                      >
+                        {done ? "✓" : idx + 1}
+                      </span>
+                      <span>{st.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-                  {customVillageMode && (
-                    <div className="grid grid-cols-3 gap-2 pt-1">
+            {/* ==================== WIZARD STEP: BASIC ==================== */}
+            {currentStepKey === "basic" && (
+              <div className="space-y-4">
+                {/* Village Dropdown (Pre-loaded for Officer's Tambon) */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
+                  <h2 className="text-sm font-bold text-navy-900">
+                    หมู่บ้านในตำบล{ctx.tambon.subdistrict}
+                  </h2>
+                  {ctx.villages.length > 0 ? (
+                    <div className="space-y-2.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          เลือกหมู่บ้าน <span className="text-rose-600">*</span>
+                        </label>
+                        <select
+                          value={
+                            customVillageMode
+                              ? "__custom__"
+                              : ctx.villages.some(
+                                    (v) =>
+                                      String(v.mooNo) === form.mooNo && v.nameTh === form.village,
+                                  )
+                                ? `${form.mooNo}|${form.village}`
+                                : ""
+                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === "__custom__") {
+                              setCustomVillageMode(true);
+                              return;
+                            }
+                            setCustomVillageMode(false);
+                            if (!val) {
+                              setForm((prev) => ({ ...prev, mooNo: "", village: "" }));
+                              return;
+                            }
+                            const [mNo, ...rest] = val.split("|");
+                            setForm((prev) => ({
+                              ...prev,
+                              mooNo: mNo,
+                              village: rest.join("|"),
+                            }));
+                          }}
+                          className="w-full h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 focus:border-hydro-600 focus:outline-none"
+                        >
+                          <option value="">
+                            -- เลือกหมู่บ้านในตำบล{ctx.tambon.subdistrict} --
+                          </option>
+                          {ctx.villages.map((v) => (
+                            <option key={v.id} value={`${v.mooNo}|${v.nameTh}`}>
+                              หมู่ที่ {v.mooNo} {v.nameTh}
+                            </option>
+                          ))}
+                          <option value="__custom__">+ อื่นๆ (พิมพ์ชื่อหมู่บ้านเอง)</option>
+                        </select>
+                      </div>
+
+                      {customVillageMode && (
+                        <div className="grid grid-cols-3 gap-2 pt-1">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                              หมู่ที่
+                            </label>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              value={form.mooNo}
+                              onChange={(e) => setForm({ ...form, mooNo: e.target.value })}
+                              placeholder="เช่น 1"
+                              className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                            />
+                          </div>
+                          <div className="col-span-2">
+                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                              ชื่อหมู่บ้าน
+                            </label>
+                            <input
+                              type="text"
+                              value={form.village}
+                              onChange={(e) => setForm({ ...form, village: e.target.value })}
+                              placeholder="เช่น บ้านหนองแสง"
+                              className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2">
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                           หมู่ที่
@@ -968,301 +1087,436 @@ export default function FieldPortal() {
                     </div>
                   )}
                 </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      หมู่ที่
-                    </label>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      value={form.mooNo}
-                      onChange={(e) => setForm({ ...form, mooNo: e.target.value })}
-                      placeholder="เช่น 1"
-                      className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
-                    />
+
+                {/* Water Source Basic Info */}
+                {entityType === "WATER_SOURCE" && (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-card">
+                    <h2 className="text-sm font-bold text-navy-900">ข้อมูลแหล่งน้ำ</h2>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        ชื่อแหล่งน้ำ <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.waterName}
+                        onChange={(e) => setForm({ ...form, waterName: e.target.value })}
+                        placeholder="เช่น สระน้ำสาธารณะบ้านโคก, ฝายห้วยยาง"
+                        className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:border-hydro-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-2">
+                        ประเภทแหล่งน้ำ <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ctx.waterTypes.map((wt) => {
+                          const active = form.waterType === wt;
+                          return (
+                            <button
+                              key={wt}
+                              type="button"
+                              onClick={() => {
+                                const defaultSub = SUBTYPE_OPTIONS[wt]?.[0] ?? "";
+                                setForm((prev) => ({
+                                  ...prev,
+                                  waterType: wt,
+                                  subType: defaultSub,
+                                }));
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+                                active
+                                  ? "text-white border-transparent shadow-sm"
+                                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                              }`}
+                              style={active ? { backgroundColor: getWaterTypeColor(wt) } : undefined}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor: active ? "#FFFFFF" : getWaterTypeColor(wt),
+                                }}
+                              />
+                              <span>{getWaterTypeShortLabel(wt)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Sub-type Radio List (Exact Epicollect5 choices) */}
+                    {(SUBTYPE_OPTIONS[form.waterType]?.length ?? 0) > 0 && (
+                      <div className="pt-1 space-y-2">
+                        <label className="block text-xs font-semibold text-navy-900">
+                          ลักษณะย่อย ({form.waterType}) <span className="text-rose-600">*</span>
+                        </label>
+                        <div className="space-y-1.5">
+                          {SUBTYPE_OPTIONS[form.waterType].map((st) => {
+                            const active = form.subType === st;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => setForm((prev) => ({ ...prev, subType: st }))}
+                                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition ${
+                                  active
+                                    ? "bg-hydro-50 border-hydro-600 text-navy-900"
+                                    : "bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100"
+                                }`}
+                              >
+                                <span>{st}</span>
+                                <span
+                                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                                    active
+                                      ? "border-hydro-600 bg-hydro-600"
+                                      : "border-slate-300 bg-white"
+                                  }`}
+                                >
+                                  {active && <span className="w-2 h-2 rounded-full bg-white" />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="col-span-2">
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      ชื่อหมู่บ้าน
-                    </label>
-                    <input
-                      type="text"
-                      value={form.village}
-                      onChange={(e) => setForm({ ...form, village: e.target.value })}
-                      placeholder="เช่น บ้านหนองแสง"
-                      className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
-                    />
+                )}
+
+                {/* Water Problem Basic Info */}
+                {entityType === "WATER_PROBLEM" && (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-card">
+                    <h2 className="text-sm font-bold text-navy-900">
+                      ข้อมูลพื้นที่ประสบปัญหาด้านน้ำ (CK002)
+                    </h2>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-2">
+                        ประเภทปัญหา <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {ctx.problemCategories.map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setForm({ ...form, category: cat })}
+                            className={`p-2.5 rounded-xl text-xs font-semibold border transition ${
+                              form.category === cat
+                                ? "bg-amber-600 text-white border-amber-600"
+                                : "bg-slate-50 text-slate-700 border-slate-200"
+                            }`}
+                          >
+                            {cat}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        รายละเอียดพื้นที่และลักษณะปัญหา <span className="text-rose-600">*</span>
+                      </label>
+                      <textarea
+                        rows={3}
+                        required
+                        value={form.desc}
+                        onChange={(e) => setForm({ ...form, desc: e.target.value })}
+                        placeholder="เช่น ขาดแคลนน้ำเพื่อการเกษตรในช่วงเดือน ก.พ.–เม.ย."
+                        className="w-full p-3 rounded-xl border border-slate-300 text-sm focus:border-hydro-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <NumField
+                        label="ครัวเรือนได้รับผลกระทบ"
+                        value={form.affectedHouseholds}
+                        onChange={(v) => setForm({ ...form, affectedHouseholds: v })}
+                      />
+                      <NumField
+                        label="พื้นที่เกษตรกระทบ (ไร่)"
+                        value={form.affectedAreaRai}
+                        onChange={(v) => setForm({ ...form, affectedAreaRai: v })}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        ช่วงเวลาที่เกิดปัญหา
+                      </label>
+                      <input
+                        type="text"
+                        value={form.occurrencePeriod}
+                        onChange={(e) => setForm({ ...form, occurrencePeriod: e.target.value })}
+                        placeholder="เช่น เดือน มี.ค. - พ.ค. ของทุกปี"
+                        className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
 
-            {/* Step 4: Entity-Specific Details */}
-            {entityType === "WATER_SOURCE" && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-card">
-                <h2 className="text-sm font-bold text-navy-900">4. ข้อมูลแหล่งน้ำ</h2>
+                {/* Project Basic Info */}
+                {entityType === "PROJECT" && (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-card">
+                    <h2 className="text-sm font-bold text-navy-900">ข้อมูลโครงการในแผนน้ำ</h2>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    ชื่อแหล่งน้ำ *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.waterName}
-                    onChange={(e) => setForm({ ...form, waterName: e.target.value })}
-                    placeholder="เช่น สระน้ำสาธารณะบ้านโคก, ฝายห้วยยาง"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:border-hydro-600 focus:outline-none"
-                  />
-                </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        ชื่อโครงการ <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.projectName}
+                        onChange={(e) => setForm({ ...form, projectName: e.target.value })}
+                        placeholder="เช่น โครงการขุดลอกหนองสาธารณะ..."
+                        className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-2">
-                    ประเภทแหล่งน้ำ *
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ctx.waterTypes.map((wt) => {
-                      const active = form.waterType === wt;
-                      return (
-                        <button
-                          key={wt}
-                          type="button"
-                          onClick={() => {
-                            const defaultSub = SUBTYPE_OPTIONS[wt]?.[0] ?? "";
-                            setForm((prev) => ({
-                              ...prev,
-                              waterType: wt,
-                              subType: defaultSub,
-                            }));
-                          }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
-                            active
-                              ? "text-white border-transparent shadow-sm"
-                              : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                          }`}
-                          style={active ? { backgroundColor: getWaterTypeColor(wt) } : undefined}
-                        >
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{
-                              backgroundColor: active ? "#FFFFFF" : getWaterTypeColor(wt),
-                            }}
-                          />
-                          <span>{getWaterTypeShortLabel(wt)}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Dynamic Epicollect5-compatible questions tailored to selected water type */}
-                <WaterTypeSurveyFields
-                  data={form}
-                  onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
-                  onDimensionChange={updateDimension}
-                />
-              </div>
-            )}
-
-            {entityType === "WATER_PROBLEM" && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-card">
-                <h2 className="text-sm font-bold text-navy-900">4. ข้อมูลพื้นที่ประสบปัญหาด้านน้ำ (CK002)</h2>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-2">ประเภทปัญหา *</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {ctx.problemCategories.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setForm({ ...form, category: cat })}
-                        className={`p-2.5 rounded-xl text-xs font-semibold border transition ${
-                          form.category === cat
-                            ? "bg-amber-600 text-white border-amber-600"
-                            : "bg-slate-50 text-slate-700 border-slate-200"
-                        }`}
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        ยุทธศาสตร์
+                      </label>
+                      <select
+                        value={form.strategy}
+                        onChange={(e) => setForm({ ...form, strategy: e.target.value })}
+                        className="w-full h-11 px-3 rounded-xl border border-slate-300 text-xs bg-white focus:border-hydro-600 focus:outline-none"
                       >
-                        {cat}
-                      </button>
-                    ))}
+                        {ctx.strategies.map((s, idx) => (
+                          <option key={s} value={s}>
+                            {s.startsWith("ยุทธศาสตร์ที่") ? s : `ยุทธศาสตร์ที่ ${idx + 1} ${s}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <NumField
+                        label="ปีงบประมาณ (พ.ศ.)"
+                        value={form.budgetYear}
+                        onChange={(v) => setForm({ ...form, budgetYear: v })}
+                      />
+                      <NumField
+                        label="งบประมาณ (บาท)"
+                        value={form.budgetAmount}
+                        onChange={(v) => setForm({ ...form, budgetAmount: v })}
+                        highlight
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        รายละเอียดและประโยชน์ที่ได้รับ
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={form.projectDetail}
+                        onChange={(e) => setForm({ ...form, projectDetail: e.target.value })}
+                        placeholder="รายละเอียดการดำเนินงาน..."
+                        className="w-full p-3 rounded-xl border border-slate-200 text-sm mb-2"
+                      />
+                      <input
+                        type="text"
+                        value={form.expectedBenefit}
+                        onChange={(e) => setForm({ ...form, expectedBenefit: e.target.value })}
+                        placeholder="ประโยชน์ที่คาดว่าจะได้รับ (เช่น 120 ครัวเรือน / 500 ไร่)"
+                        className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          หน่วยงานรับผิดชอบ
+                        </label>
+                        <input
+                          type="text"
+                          value={form.responsibleAgency}
+                          onChange={(e) => setForm({ ...form, responsibleAgency: e.target.value })}
+                          placeholder="เช่น อบต. / เทศบาล"
+                          className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          แหล่งน้ำที่เกี่ยวข้อง
+                        </label>
+                        <input
+                          type="text"
+                          value={form.waterSourceName}
+                          onChange={(e) => setForm({ ...form, waterSourceName: e.target.value })}
+                          placeholder="ชื่อแหล่งน้ำ (ถ้ามี)"
+                          className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    รายละเอียดพื้นที่และลักษณะปัญหา *
-                  </label>
-                  <textarea
-                    rows={3}
-                    required
-                    value={form.desc}
-                    onChange={(e) => setForm({ ...form, desc: e.target.value })}
-                    placeholder="เช่น ขาดแคลนน้ำเพื่อการเกษตรในช่วงเดือน ก.พ.–เม.ย."
-                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <NumField
-                    label="ครัวเรือนได้รับผลกระทบ"
-                    value={form.affectedHouseholds}
-                    onChange={(v) => setForm({ ...form, affectedHouseholds: v })}
-                  />
-                  <NumField
-                    label="พื้นที่เกษตรกระทบ (ไร่)"
-                    value={form.affectedAreaRai}
-                    onChange={(v) => setForm({ ...form, affectedAreaRai: v })}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    ช่วงเวลาที่เกิดปัญหา
-                  </label>
-                  <input
-                    type="text"
-                    value={form.occurrencePeriod}
-                    onChange={(e) => setForm({ ...form, occurrencePeriod: e.target.value })}
-                    placeholder="เช่น เดือน มี.ค. - พ.ค. ของทุกปี"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
-                  />
-                </div>
-              </div>
-            )}
-
-            {entityType === "PROJECT" && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-card">
-                <h2 className="text-sm font-bold text-navy-900">4. ข้อมูลโครงการในแผนน้ำ</h2>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    ชื่อโครงการ *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.projectName}
-                    onChange={(e) => setForm({ ...form, projectName: e.target.value })}
-                    placeholder="เช่น โครงการขุดลอกหนองสาธารณะ..."
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">ยุทธศาสตร์</label>
-                  <select
-                    value={form.strategy}
-                    onChange={(e) => setForm({ ...form, strategy: e.target.value })}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs bg-white"
-                  >
-                    {ctx.strategies.map((s, idx) => (
-                      <option key={s} value={s}>
-                        {s.startsWith("ยุทธศาสตร์ที่") ? s : `ยุทธศาสตร์ที่ ${idx + 1} ${s}`}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <NumField
-                    label="ปีงบประมาณ (พ.ศ.)"
-                    value={form.budgetYear}
-                    onChange={(v) => setForm({ ...form, budgetYear: v })}
-                  />
-                  <NumField
-                    label="งบประมาณ (บาท)"
-                    value={form.budgetAmount}
-                    onChange={(v) => setForm({ ...form, budgetAmount: v })}
-                    highlight
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    รายละเอียดและประโยชน์ที่ได้รับ
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={form.projectDetail}
-                    onChange={(e) => setForm({ ...form, projectDetail: e.target.value })}
-                    placeholder="รายละเอียดการดำเนินงาน..."
-                    className="w-full p-3 rounded-xl border border-slate-200 text-sm mb-2"
-                  />
-                  <input
-                    type="text"
-                    value={form.expectedBenefit}
-                    onChange={(e) => setForm({ ...form, expectedBenefit: e.target.value })}
-                    placeholder="ประโยชน์ที่คาดว่าจะได้รับ (เช่น 120 ครัวเรือน / 500 ไร่)"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      หน่วยงานรับผิดชอบ
-                    </label>
-                    <input
-                      type="text"
-                      value={form.responsibleAgency}
-                      onChange={(e) => setForm({ ...form, responsibleAgency: e.target.value })}
-                      placeholder="เช่น อบต. / เทศบาล"
-                      className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      แหล่งน้ำที่เกี่ยวข้อง
-                    </label>
-                    <input
-                      type="text"
-                      value={form.waterSourceName}
-                      onChange={(e) => setForm({ ...form, waterSourceName: e.target.value })}
-                      placeholder="ชื่อแหล่งน้ำ (ถ้ามี)"
-                      className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Submit Bar */}
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <div className="text-[11px] text-slate-400">
-                {draftSavedAt && !revisingSubmission && (
-                  <span>บันทึกร่างอัตโนมัติเวลา {draftSavedAt}</span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={resetForm}
-                className="text-xs text-slate-500 hover:text-rose-600 inline-flex items-center gap-1"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                ล้างแบบฟอร์ม
-              </button>
-            </div>
+            )}
 
-            <button
-              type="submit"
-              disabled={submitBusy || photoBusy}
-              className="w-full h-13 py-3.5 rounded-2xl bg-navy-900 hover:bg-hydro-700 active:scale-[0.99] text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition disabled:opacity-50"
-            >
-              {submitBusy ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Send className="w-4 h-4" />
-              )}
-              <span>
-                {revisingSubmission
-                  ? "ส่งข้อมูลที่แก้ไขกลับให้แอดมินตรวจสอบ"
-                  : actionType === "UPDATE"
-                    ? "ส่งคำขอแก้ไขข้อมูลให้แอดมินตรวจสอบ"
-                    : "ส่งข้อมูลให้ผู้ดูแลระบบตรวจสอบ"}
-              </span>
-            </button>
+            {/* ==================== WIZARD STEP: SPECS (WATER_SOURCE) ==================== */}
+            {currentStepKey === "specs" && entityType === "WATER_SOURCE" && (
+              <WaterTypeSpecStep
+                data={form}
+                onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+                onDimensionChange={updateDimension}
+              />
+            )}
+
+            {/* ==================== WIZARD STEP: USAGE & PROBLEM (WATER_SOURCE) ==================== */}
+            {currentStepKey === "usage" && entityType === "WATER_SOURCE" && (
+              <WaterUsageProblemStep
+                data={form}
+                onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+              />
+            )}
+
+            {/* ==================== WIZARD STEP: PHOTO & GPS (FINAL STEP) ==================== */}
+            {currentStepKey === "media" && (
+              <div className="space-y-4">
+                {/* 1-Tap Camera / Photo Upload */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-navy-900">แนบรูปถ่ายสถานที่จริง</h2>
+                    {photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhotoPath(null);
+                          setPhotoUrl("");
+                        }}
+                        className="text-xs text-rose-600 inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        ลบรูป
+                      </button>
+                    )}
+                  </div>
+
+                  {photoUrl ? (
+                    <div className="relative rounded-xl overflow-hidden border border-slate-200 aspect-[16/10] bg-slate-100">
+                      <img
+                        src={photoUrl}
+                        alt="ภาพถ่ายภาคสนาม"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="h-24 rounded-xl border-2 border-dashed border-hydro-300 bg-hydro-50/50 hover:bg-hydro-50 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-hydro-700 transition">
+                        {photoBusy ? (
+                          <Loader2 className="w-6 h-6 animate-spin" />
+                        ) : (
+                          <Camera className="w-6 h-6" />
+                        )}
+                        <span className="text-xs font-bold">ถ่ายรูปด้วยกล้อง</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => handlePhotoSelected(e.target.files?.[0])}
+                        />
+                      </label>
+
+                      <label className="h-24 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-slate-600 transition">
+                        <Upload className="w-6 h-6" />
+                        <span className="text-xs font-bold">เลือกจากคลังภาพ</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => handlePhotoSelected(e.target.files?.[0])}
+                        />
+                      </label>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-400">
+                    ระบบย่อขนาดภาพอัตโนมัติบนมือถือเพื่อให้ส่งได้เร็วแม้สัญญาณ 4G อ่อน
+                  </p>
+                </div>
+
+                {/* GPS & Interactive Tambon Pin Picker */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
+                  <h2 className="text-sm font-bold text-navy-900">แนบพิกัดตำแหน่ง GPS</h2>
+                  <GpsPinPicker
+                    lat={lat}
+                    lng={lng}
+                    boundary={ctx.boundary}
+                    onChange={(nextLat, nextLng) => {
+                      setLat(nextLat);
+                      setLng(nextLng);
+                    }}
+                  />
+                </div>
+
+                {/* Draft status & reset */}
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <div className="text-[11px] text-slate-400">
+                    {draftSavedAt && !revisingSubmission && (
+                      <span>บันทึกร่างอัตโนมัติเวลา {draftSavedAt}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="text-xs text-slate-500 hover:text-rose-600 inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    ล้างแบบฟอร์ม
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Sticky Thumb-Zone Bottom Wizard Bar */}
+            <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-4 py-3 shadow-[0_-4px_16px_rgba(15,23,42,0.08)]">
+              <div className="max-w-3xl mx-auto flex items-center gap-2.5">
+                {!isFirstStep && (
+                  <button
+                    type="button"
+                    onClick={goPrevStep}
+                    className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center gap-1 shrink-0 transition"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>ย้อนกลับ</span>
+                  </button>
+                )}
+
+                {!isLastStep ? (
+                  <button
+                    type="button"
+                    onClick={goNextStep}
+                    className="flex-1 h-12 rounded-xl bg-navy-900 hover:bg-hydro-700 active:scale-[0.99] text-white font-bold text-sm shadow-sm inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <span>ถัดไป</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={submitBusy || photoBusy}
+                    className="flex-1 h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm shadow-md inline-flex items-center justify-center gap-2 transition disabled:opacity-50"
+                  >
+                    {submitBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
+                    <span>
+                      {revisingSubmission
+                        ? "ส่งข้อมูลที่แก้ไขกลับให้แอดมิน"
+                        : actionType === "UPDATE"
+                          ? "ส่งคำขอแก้ไขข้อมูล"
+                          : "ส่งข้อมูลให้ผู้ดูแลระบบตรวจสอบ"}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
           </form>
         )}
 
