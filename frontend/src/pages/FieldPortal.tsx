@@ -133,6 +133,7 @@ export default function FieldPortal() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [customVillageMode, setCustomVillageMode] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
+  const [formStarted, setFormStarted] = useState(false);
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
   const [photoPath, setPhotoPath] = useState<string | null>(null);
@@ -270,6 +271,7 @@ export default function FieldPortal() {
     setRevisingSubmission(null);
     setCustomVillageMode(false);
     setWizardStep(0);
+    setFormStarted(false);
     setDraftSavedAt("");
     localStorage.removeItem(DRAFT_KEY);
   };
@@ -473,6 +475,7 @@ export default function FieldPortal() {
     });
     setTab("collect");
     setWizardStep(0);
+    setFormStarted(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -501,6 +504,7 @@ export default function FieldPortal() {
     });
     setTab("collect");
     setWizardStep(0);
+    setFormStarted(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -525,6 +529,7 @@ export default function FieldPortal() {
     });
     setTab("collect");
     setWizardStep(0);
+    setFormStarted(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -553,6 +558,7 @@ export default function FieldPortal() {
     });
     setTab("collect");
     setWizardStep(0);
+    setFormStarted(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -848,8 +854,79 @@ export default function FieldPortal() {
         )}
 
         {/* ==================== TAB 1: COLLECT FORM ==================== */}
-        {tab === "collect" && ctx && (
-          <form onSubmit={handleSubmit} className="space-y-4">
+        {tab === "collect" && ctx && !formStarted && !revisingSubmission && actionType === "CREATE" && (
+          <div className="space-y-3">
+            <div className="px-1">
+              <h2 className="text-base font-bold text-navy-900">เลือกข้อมูลที่ต้องการบันทึก</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                เลือก 1 รายการเพื่อเริ่มกรอกแบบฟอร์มทีละขั้นตอนสำหรับ ต.{ctx.tambon.subdistrict}
+              </p>
+            </div>
+
+            {(
+              [
+                {
+                  type: "WATER_SOURCE" as const,
+                  title: "บันทึกข้อมูลแหล่งน้ำ",
+                  desc: "สระน้ำ หนอง/บึง บ่อน้ำตื้น บ่อบาดาล อาคารชลศาสตร์ และประปาหมู่บ้าน",
+                  stepsLabel: "3–4 ขั้นตอน",
+                  icon: Droplets,
+                  iconBg: "bg-hydro-50 text-hydro-600 border-hydro-200",
+                },
+                {
+                  type: "WATER_PROBLEM" as const,
+                  title: "แจ้งจุดปัญหาด้านน้ำ (CK002)",
+                  desc: "พื้นที่น้ำแล้ง น้ำท่วม ขาดแคลนน้ำอุปโภคบริโภค หรือปัญหาน้ำเสีย",
+                  stepsLabel: "2 ขั้นตอน",
+                  icon: AlertTriangle,
+                  iconBg: "bg-amber-50 text-amber-600 border-amber-200",
+                },
+                {
+                  type: "PROJECT" as const,
+                  title: "บันทึกโครงการในแผนน้ำ",
+                  desc: "แผนงาน/โครงการบริหารจัดการน้ำ งบประมาณ และยุทธศาสตร์ 5 ด้าน",
+                  stepsLabel: "2 ขั้นตอน",
+                  icon: FolderKanban,
+                  iconBg: "bg-indigo-50 text-indigo-600 border-indigo-200",
+                },
+              ] as const
+            ).map((card) => {
+              const Icon = card.icon;
+              return (
+                <button
+                  key={card.type}
+                  type="button"
+                  onClick={() => {
+                    setEntityType(card.type);
+                    setWizardStep(0);
+                    setFormStarted(true);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="w-full text-left bg-white hover:bg-sky-50/40 active:scale-[0.99] rounded-2xl border border-slate-200 hover:border-hydro-400 p-4 shadow-card flex items-center gap-3.5 transition"
+                >
+                  <div
+                    className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 ${card.iconBg}`}
+                  >
+                    <Icon className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-navy-900">{card.title}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold shrink-0">
+                        {card.stepsLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{card.desc}</p>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === "collect" && ctx && (formStarted || revisingSubmission || actionType === "UPDATE") && (
+          <form onSubmit={handleSubmit} className="space-y-4 pb-8">
             {/* Revision or Update Banner */}
             {revisingSubmission && (
               <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 space-y-2">
@@ -885,88 +962,96 @@ export default function FieldPortal() {
               </div>
             )}
 
-            {/* 3 Entity Type Cards */}
-            {!revisingSubmission && actionType === "CREATE" && (
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    ["WATER_SOURCE", "แหล่งน้ำ", Droplets, "text-hydro-600"],
-                    ["WATER_PROBLEM", "จุดปัญหา", AlertTriangle, "text-amber-600"],
-                    ["PROJECT", "โครงการ", FolderKanban, "text-indigo-600"],
-                  ] as const
-                ).map(([type, label, Icon, color]) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => {
-                      setEntityType(type);
+            {/* Prominent Connected Wizard Stepper (No horizontal scrollbar!) */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-card space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (revisingSubmission || actionType === "UPDATE") {
+                      resetForm();
+                    } else {
+                      setFormStarted(false);
                       setWizardStep(0);
-                    }}
-                    className={`p-3 rounded-xl border text-center transition flex flex-col items-center gap-1.5 ${
-                      entityType === type
-                        ? "bg-navy-900 text-white border-navy-900 shadow-sm"
-                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    <Icon className={`w-5 h-5 ${entityType === type ? "text-sky-300" : color}`} />
-                    <span className="text-xs font-bold">{label}</span>
-                  </button>
-                ))}
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-navy-900"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>เปลี่ยนประเภท</span>
+                </button>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                    entityType === "WATER_SOURCE"
+                      ? "bg-hydro-50 text-hydro-700 border border-hydro-200"
+                      : entityType === "WATER_PROBLEM"
+                        ? "bg-amber-50 text-amber-700 border border-amber-200"
+                        : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                  }`}
+                >
+                  {entityType === "WATER_SOURCE"
+                    ? "บันทึกแหล่งน้ำ"
+                    : entityType === "WATER_PROBLEM"
+                      ? "แจ้งจุดปัญหา (CK002)"
+                      : "บันทึกโครงการ"}
+                </span>
               </div>
-            )}
 
-            {/* Wizard Progress Bar & Clickable Step Pills */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-card space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-navy-900">
-                  ขั้นตอนที่ {safeStepIdx + 1} / {wizardSteps.length}:{" "}
-                  <span className="text-hydro-700">{wizardSteps[safeStepIdx]?.label}</span>
-                </span>
-                <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
-                  {Math.round(((safeStepIdx + 1) / wizardSteps.length) * 100)}%
-                </span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+              {/* Connected Step Circles */}
+              <div className="relative">
+                <div className="absolute top-4 left-6 right-6 h-0.5 bg-slate-200" />
                 <div
-                  className="h-full bg-hydro-600 rounded-full transition-all duration-300"
-                  style={{ width: `${((safeStepIdx + 1) / wizardSteps.length) * 100}%` }}
+                  className="absolute top-4 left-6 h-0.5 bg-hydro-600 transition-all duration-300"
+                  style={{
+                    width:
+                      wizardSteps.length > 1
+                        ? `calc((100% - 3rem) * ${safeStepIdx / (wizardSteps.length - 1)})`
+                        : "0%",
+                  }}
                 />
-              </div>
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                {wizardSteps.map((st, idx) => {
-                  const active = idx === safeStepIdx;
-                  const done = idx < safeStepIdx;
-                  return (
-                    <button
-                      key={st.key}
-                      type="button"
-                      onClick={() => {
-                        setWizardStep(idx);
-                        window.scrollTo({ top: 0, behavior: "smooth" });
-                      }}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap border transition ${
-                        active
-                          ? "bg-navy-900 text-white border-navy-900"
-                          : done
-                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                            : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100"
-                      }`}
-                    >
-                      <span
-                        className={`w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center ${
-                          active
-                            ? "bg-white/20 text-white"
-                            : done
-                              ? "bg-emerald-600 text-white"
-                              : "bg-slate-200 text-slate-600"
-                        }`}
+                <div
+                  className="relative grid gap-1"
+                  style={{ gridTemplateColumns: `repeat(${wizardSteps.length}, minmax(0, 1fr))` }}
+                >
+                  {wizardSteps.map((st, idx) => {
+                    const active = idx === safeStepIdx;
+                    const done = idx < safeStepIdx;
+                    return (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() => {
+                          setWizardStep(idx);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="flex flex-col items-center gap-1.5 focus:outline-none group"
                       >
-                        {done ? "✓" : idx + 1}
-                      </span>
-                      <span>{st.label}</span>
-                    </button>
-                  );
-                })}
+                        <span
+                          className={`w-8 h-8 rounded-full text-xs font-bold flex items-center justify-center border-2 transition shadow-xs ${
+                            active
+                              ? "bg-navy-900 border-navy-900 text-white ring-4 ring-navy-900/15 scale-105"
+                              : done
+                                ? "bg-emerald-600 border-emerald-600 text-white"
+                                : "bg-white border-slate-300 text-slate-400 group-hover:border-hydro-400"
+                          }`}
+                        >
+                          {done ? "✓" : idx + 1}
+                        </span>
+                        <span
+                          className={`text-[11px] leading-tight text-center font-bold ${
+                            active
+                              ? "text-navy-900"
+                              : done
+                                ? "text-emerald-700"
+                                : "text-slate-400"
+                          }`}
+                        >
+                          {st.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -1782,28 +1867,30 @@ export default function FieldPortal() {
         )}
       </main>
 
-      {/* Mobile Sticky Bottom Navigation */}
-      <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 grid grid-cols-3 shadow-lg">
-        <BottomNavBtn
-          active={tab === "collect"}
-          onClick={() => setTab("collect")}
-          icon={<PlusCircle className="w-5 h-5" />}
-          label="เก็บข้อมูล"
-        />
-        <BottomNavBtn
-          active={tab === "submissions"}
-          onClick={() => setTab("submissions")}
-          icon={<ClipboardList className="w-5 h-5" />}
-          label="งานของฉัน"
-          badge={needsRevisionCount > 0 ? needsRevisionCount : undefined}
-        />
-        <BottomNavBtn
-          active={tab === "published"}
-          onClick={() => setTab("published")}
-          icon={<Database className="w-5 h-5" />}
-          label="ข้อมูลตำบล"
-        />
-      </nav>
+      {/* Mobile Sticky Bottom Navigation (hidden while inside an active wizard form so the wizard's Prev/Next bar has full bottom space) */}
+      {!(tab === "collect" && (formStarted || revisingSubmission || actionType === "UPDATE")) && (
+        <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 grid grid-cols-3 shadow-lg">
+          <BottomNavBtn
+            active={tab === "collect"}
+            onClick={() => setTab("collect")}
+            icon={<PlusCircle className="w-5 h-5" />}
+            label="เก็บข้อมูล"
+          />
+          <BottomNavBtn
+            active={tab === "submissions"}
+            onClick={() => setTab("submissions")}
+            icon={<ClipboardList className="w-5 h-5" />}
+            label="งานของฉัน"
+            badge={needsRevisionCount > 0 ? needsRevisionCount : undefined}
+          />
+          <BottomNavBtn
+            active={tab === "published"}
+            onClick={() => setTab("published")}
+            icon={<Database className="w-5 h-5" />}
+            label="ข้อมูลตำบล"
+          />
+        </nav>
+      )}
     </div>
   );
 }
