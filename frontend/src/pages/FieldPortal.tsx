@@ -51,7 +51,6 @@ import {
   formatNumber,
   getWaterTypeColor,
   getWaterTypeShortLabel,
-  shortStrategyName,
 } from "../lib/format";
 
 type FieldTab = "collect" | "submissions" | "published";

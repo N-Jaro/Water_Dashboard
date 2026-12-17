@@ -1,5 +1,3 @@
-import React from "react";
-
 export interface WaterSurveyData {
   waterType: string;
   subType: string;
