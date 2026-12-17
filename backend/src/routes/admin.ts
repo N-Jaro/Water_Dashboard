@@ -994,10 +994,35 @@ export async function adminRoutes(app: FastifyInstance) {
           const village = await ensureVillage(tx, sub.subdistrictId, mooNo, villageName);
           const waterTypeRaw = String(payload.waterType || payload.type || "").trim();
           const waterTypeId = await resolveWaterTypeId(tx, waterTypeRaw || null);
+          const subType = String(payload.subType || "").trim() || null;
           const widthM = toFloat(payload.width);
           const lengthM = toFloat(payload.length);
-          const depthM = toFloat(payload.depth);
-          const volumeM3 = toFloat(payload.volume) ?? 0;
+          const depthM = toFloat(payload.depth) ?? toFloat(payload.wellDepthM);
+          const volumeM3 = toFloat(payload.volume) ?? toFloat(payload.tankCapacityM3) ?? 0;
+
+          const extraAttributes: Record<string, unknown> = {};
+          for (const key of [
+            "wellDiameterM",
+            "depthFromWaterM",
+            "pumpType",
+            "pumpHorsepower",
+            "wellDepthM",
+            "pumpingMonths",
+            "pumpingDaysPerMonth",
+            "pumpingHoursPerDay",
+          ]) {
+            const val = payload[key];
+            if (val !== null && val !== undefined && val !== "" && (!Array.isArray(val) || val.length > 0)) {
+              extraAttributes[key] = val;
+            }
+          }
+          const hasExtra =
+            Object.keys(extraAttributes).length > 0 ||
+            Boolean(payload.boreholeDiameterInch) ||
+            Boolean(payload.tankCapacityM3) ||
+            Boolean(payload.rawWaterOrigin) ||
+            Boolean(payload.conditionStatus) ||
+            Boolean(payload.benefitHouseholds);
 
           if (sub.actionType === "UPDATE" && sub.targetRecordId) {
             const updated = await tx.waterSource.update({
@@ -1008,6 +1033,7 @@ export async function adminRoutes(app: FastifyInstance) {
                 villageNameRaw: villageName ?? undefined,
                 waterTypeId,
                 waterTypeRaw: waterTypeRaw || undefined,
+                subType: subType ?? undefined,
                 waterName: String(payload.waterName || payload.name || "ไม่ระบุชื่อแหล่งน้ำ").trim(),
                 widthM,
                 lengthM,
@@ -1034,6 +1060,7 @@ export async function adminRoutes(app: FastifyInstance) {
                 villageNameRaw: villageName,
                 waterTypeId,
                 waterTypeRaw: waterTypeRaw || null,
+                subType,
                 waterName: String(payload.waterName || payload.name || "ไม่ระบุชื่อแหล่งน้ำ").trim(),
                 widthM,
                 lengthM,
@@ -1051,8 +1078,8 @@ export async function adminRoutes(app: FastifyInstance) {
               },
             });
             recordId = created.id;
-            // Also record a matching water_storage_entries row if volume > 0 so KPI storage total stays in sync!
-            if (volumeM3 > 0) {
+            // Record matching water_storage_entries row for KPI storage & Epicollect5 type-specific attributes
+            if (volumeM3 > 0 || hasExtra) {
               await tx.waterStorageEntry.create({
                 data: {
                   waterSourceId: created.id,
@@ -1061,12 +1088,20 @@ export async function adminRoutes(app: FastifyInstance) {
                   villageId: village?.id ?? null,
                   waterTypeId,
                   waterTypeRaw: waterTypeRaw || null,
+                  subType,
                   sourceSheet: "CK004",
                   waterName: created.waterName,
                   widthM,
                   lengthM,
                   depthM,
                   storageVolumeM3: volumeM3,
+                  boreholeDiameterInch: toFloat(payload.boreholeDiameterInch),
+                  tankCapacityM3: toFloat(payload.tankCapacityM3),
+                  rawWaterOrigin: String(payload.rawWaterOrigin || "").trim() || null,
+                  conditionStatus: String(payload.conditionStatus || "").trim() || null,
+                  benefitHouseholds: toInt(payload.benefitHouseholds),
+                  extraAttributes:
+                    Object.keys(extraAttributes).length > 0 ? (extraAttributes as object) : undefined,
                   externalRowHash: `field-st-${sub.id}-${Date.now()}`,
                 },
               });

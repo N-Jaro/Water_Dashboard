@@ -44,6 +44,9 @@ import {
 import { compressPhotoFile } from "../lib/imageCompress";
 import GpsPinPicker from "../components/Map/GpsPinPicker";
 import InstallAppPrompt from "../components/Field/InstallAppPrompt";
+import WaterTypeSurveyFields, {
+  SUBTYPE_OPTIONS,
+} from "../components/Field/WaterTypeSurveyFields";
 import {
   formatNumber,
   getWaterTypeColor,
@@ -54,26 +57,33 @@ import {
 type FieldTab = "collect" | "submissions" | "published";
 type EntityType = "WATER_SOURCE" | "WATER_PROBLEM" | "PROJECT";
 
-const DRAFT_KEY = "water_field_draft_v1";
-
-const USAGE_CHIPS = [
-  "เพื่อการเกษตร",
-  "อุปโภคบริโภค",
-  "เพื่อการเกษตรและอุปโภคบริโภค",
-  "ประมง / เลี้ยงสัตว์",
-  "ไม่ได้ใช้ประโยชน์",
-];
+const DRAFT_KEY = "water_field_draft_v2";
 
 const EMPTY_FORM = {
   // Water source
   waterName: "",
   waterType: "",
+  subType: "",
   mooNo: "",
   village: "",
   width: "",
   length: "",
   depth: "",
   volume: "",
+  // Epicollect5 dynamic well / borehole / pump / waterworks fields
+  wellDiameterM: "",
+  depthFromWaterM: "",
+  pumpType: "",
+  pumpHorsepower: "",
+  boreholeDiameterInch: "",
+  wellDepthM: "",
+  pumpingMonths: [] as string[],
+  pumpingDaysPerMonth: "",
+  pumpingHoursPerDay: "",
+  rawWaterOrigin: "",
+  tankCapacityM3: "",
+  benefitHouseholds: "",
+  conditionStatus: "",
   usage: "",
   usageDesc: "",
   problem: "",
@@ -115,6 +125,7 @@ export default function FieldPortal() {
   const [revisingSubmission, setRevisingSubmission] = useState<FieldSubmissionItem | null>(null);
 
   const [form, setForm] = useState(EMPTY_FORM);
+  const [customVillageMode, setCustomVillageMode] = useState(false);
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
   const [photoPath, setPhotoPath] = useState<string | null>(null);
@@ -289,12 +300,26 @@ export default function FieldPortal() {
       return {
         waterName: form.waterName.trim(),
         waterType: form.waterType,
+        subType: form.subType.trim() || null,
         mooNo: form.mooNo ? Number(form.mooNo) : null,
         village: form.village.trim(),
         width: form.width ? Number(form.width) : null,
         length: form.length ? Number(form.length) : null,
         depth: form.depth ? Number(form.depth) : null,
         volume: form.volume ? Number(form.volume) : 0,
+        wellDiameterM: form.wellDiameterM ? Number(form.wellDiameterM) : null,
+        depthFromWaterM: form.depthFromWaterM ? Number(form.depthFromWaterM) : null,
+        pumpType: form.pumpType.trim() || null,
+        pumpHorsepower: form.pumpHorsepower ? Number(form.pumpHorsepower) : null,
+        boreholeDiameterInch: form.boreholeDiameterInch ? Number(form.boreholeDiameterInch) : null,
+        wellDepthM: form.wellDepthM ? Number(form.wellDepthM) : null,
+        pumpingMonths: Array.isArray(form.pumpingMonths) ? form.pumpingMonths : [],
+        pumpingDaysPerMonth: form.pumpingDaysPerMonth ? Number(form.pumpingDaysPerMonth) : null,
+        pumpingHoursPerDay: form.pumpingHoursPerDay ? Number(form.pumpingHoursPerDay) : null,
+        rawWaterOrigin: form.rawWaterOrigin.trim() || null,
+        tankCapacityM3: form.tankCapacityM3 ? Number(form.tankCapacityM3) : null,
+        benefitHouseholds: form.benefitHouseholds ? Number(form.benefitHouseholds) : null,
+        conditionStatus: form.conditionStatus.trim() || null,
         usage: form.usage.trim(),
         usageDesc: form.usageDesc.trim(),
         problem: form.problem.trim(),
@@ -391,12 +416,26 @@ export default function FieldPortal() {
       ...EMPTY_FORM,
       waterName: String(p.waterName || p.name || ""),
       waterType: String(p.waterType || p.type || ctx?.waterTypes[0] || ""),
+      subType: String(p.subType || ""),
       mooNo: p.mooNo != null ? String(p.mooNo) : String(p.villageNo || ""),
       village: String(p.village || p.villageName || ""),
       width: p.width != null ? String(p.width) : "",
       length: p.length != null ? String(p.length) : "",
       depth: p.depth != null ? String(p.depth) : "",
       volume: p.volume != null ? String(p.volume) : "",
+      wellDiameterM: p.wellDiameterM != null ? String(p.wellDiameterM) : "",
+      depthFromWaterM: p.depthFromWaterM != null ? String(p.depthFromWaterM) : "",
+      pumpType: String(p.pumpType || ""),
+      pumpHorsepower: p.pumpHorsepower != null ? String(p.pumpHorsepower) : "",
+      boreholeDiameterInch: p.boreholeDiameterInch != null ? String(p.boreholeDiameterInch) : "",
+      wellDepthM: p.wellDepthM != null ? String(p.wellDepthM) : "",
+      pumpingMonths: Array.isArray(p.pumpingMonths) ? p.pumpingMonths.map(String) : [],
+      pumpingDaysPerMonth: p.pumpingDaysPerMonth != null ? String(p.pumpingDaysPerMonth) : "",
+      pumpingHoursPerDay: p.pumpingHoursPerDay != null ? String(p.pumpingHoursPerDay) : "",
+      rawWaterOrigin: String(p.rawWaterOrigin || ""),
+      tankCapacityM3: p.tankCapacityM3 != null ? String(p.tankCapacityM3) : "",
+      benefitHouseholds: p.benefitHouseholds != null ? String(p.benefitHouseholds) : "",
+      conditionStatus: String(p.conditionStatus || ""),
       usage: String(p.usage || ""),
       usageDesc: String(p.usageDesc || ""),
       problem: String(p.problem || ""),
@@ -849,59 +888,116 @@ export default function FieldPortal() {
               />
             </div>
 
-            {/* Step 3: Village Picker (Pre-loaded for Officer's Tambon) */}
+            {/* Step 3: Village Dropdown (Pre-loaded for Officer's Tambon) */}
             <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
-              <h2 className="text-sm font-bold text-navy-900">3. หมู่บ้านในตำบล{ctx.tambon.subdistrict}</h2>
-              {ctx.villages.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {ctx.villages.map((v) => {
-                    const selected = form.mooNo === String(v.mooNo);
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            mooNo: String(v.mooNo),
-                            village: v.nameTh,
-                          }))
+              <h2 className="text-sm font-bold text-navy-900">
+                3. หมู่บ้านในตำบล{ctx.tambon.subdistrict}
+              </h2>
+              {ctx.villages.length > 0 ? (
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      เลือกหมู่บ้าน *
+                    </label>
+                    <select
+                      value={
+                        customVillageMode
+                          ? "__custom__"
+                          : ctx.villages.some(
+                                (v) => String(v.mooNo) === form.mooNo && v.nameTh === form.village,
+                              )
+                            ? `${form.mooNo}|${form.village}`
+                            : ""
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "__custom__") {
+                          setCustomVillageMode(true);
+                          return;
                         }
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                          selected
-                            ? "bg-navy-900 text-white border-navy-900"
-                            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                        }`}
-                      >
-                        หมู่ {v.mooNo} {v.nameTh}
-                      </button>
-                    );
-                  })}
+                        setCustomVillageMode(false);
+                        if (!val) {
+                          setForm((prev) => ({ ...prev, mooNo: "", village: "" }));
+                          return;
+                        }
+                        const [mNo, ...rest] = val.split("|");
+                        setForm((prev) => ({
+                          ...prev,
+                          mooNo: mNo,
+                          village: rest.join("|"),
+                        }));
+                      }}
+                      className="w-full h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 focus:border-hydro-600 focus:outline-none"
+                    >
+                      <option value="">-- เลือกหมู่บ้านในตำบล{ctx.tambon.subdistrict} --</option>
+                      {ctx.villages.map((v) => (
+                        <option key={v.id} value={`${v.mooNo}|${v.nameTh}`}>
+                          หมู่ที่ {v.mooNo} {v.nameTh}
+                        </option>
+                      ))}
+                      <option value="__custom__">+ อื่นๆ (พิมพ์ชื่อหมู่บ้านเอง)</option>
+                    </select>
+                  </div>
+
+                  {customVillageMode && (
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          หมู่ที่
+                        </label>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          value={form.mooNo}
+                          onChange={(e) => setForm({ ...form, mooNo: e.target.value })}
+                          placeholder="เช่น 1"
+                          className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          ชื่อหมู่บ้าน
+                        </label>
+                        <input
+                          type="text"
+                          value={form.village}
+                          onChange={(e) => setForm({ ...form, village: e.target.value })}
+                          placeholder="เช่น บ้านหนองแสง"
+                          className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      หมู่ที่
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={form.mooNo}
+                      onChange={(e) => setForm({ ...form, mooNo: e.target.value })}
+                      placeholder="เช่น 1"
+                      className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      ชื่อหมู่บ้าน
+                    </label>
+                    <input
+                      type="text"
+                      value={form.village}
+                      onChange={(e) => setForm({ ...form, village: e.target.value })}
+                      placeholder="เช่น บ้านหนองแสง"
+                      className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                    />
+                  </div>
                 </div>
               )}
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">หมู่ที่</label>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    value={form.mooNo}
-                    onChange={(e) => setForm({ ...form, mooNo: e.target.value })}
-                    placeholder="เช่น 1"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">ชื่อหมู่บ้าน</label>
-                  <input
-                    type="text"
-                    value={form.village}
-                    onChange={(e) => setForm({ ...form, village: e.target.value })}
-                    placeholder="เช่น บ้านหนองแสง"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
-                  />
-                </div>
-              </div>
             </div>
 
             {/* Step 4: Entity-Specific Details */}
@@ -934,7 +1030,14 @@ export default function FieldPortal() {
                         <button
                           key={wt}
                           type="button"
-                          onClick={() => setForm({ ...form, waterType: wt })}
+                          onClick={() => {
+                            const defaultSub = SUBTYPE_OPTIONS[wt]?.[0] ?? "";
+                            setForm((prev) => ({
+                              ...prev,
+                              waterType: wt,
+                              subType: defaultSub,
+                            }));
+                          }}
                           className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
                             active
                               ? "text-white border-transparent shadow-sm"
@@ -955,76 +1058,12 @@ export default function FieldPortal() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    ขนาดและปริมาตรเก็บกัก (คำนวณปริมาตรอัตโนมัติ)
-                  </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <NumField
-                      label="กว้าง (ม.)"
-                      value={form.width}
-                      onChange={(v) => updateDimension("width", v)}
-                    />
-                    <NumField
-                      label="ยาว (ม.)"
-                      value={form.length}
-                      onChange={(v) => updateDimension("length", v)}
-                    />
-                    <NumField
-                      label="ลึก (ม.)"
-                      value={form.depth}
-                      onChange={(v) => updateDimension("depth", v)}
-                    />
-                    <NumField
-                      label="ปริมาตร (ลบ.ม.)"
-                      value={form.volume}
-                      onChange={(v) => setForm({ ...form, volume: v })}
-                      highlight
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    การใช้ประโยชน์
-                  </label>
-                  <div className="flex flex-wrap gap-1.5 mb-2">
-                    {USAGE_CHIPS.map((u) => (
-                      <button
-                        key={u}
-                        type="button"
-                        onClick={() => setForm({ ...form, usage: u })}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
-                          form.usage === u
-                            ? "bg-hydro-600 text-white border-hydro-600"
-                            : "bg-slate-50 text-slate-700 border-slate-200"
-                        }`}
-                      >
-                        {u}
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="text"
-                    value={form.usage}
-                    onChange={(e) => setForm({ ...form, usage: e.target.value })}
-                    placeholder="หรือพิมพ์รายละเอียดการใช้ประโยชน์เพิ่มเติม"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    ปัญหาที่พบในปัจจุบัน (ถ้ามี)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={form.problem}
-                    onChange={(e) => setForm({ ...form, problem: e.target.value })}
-                    placeholder="เช่น ตื้นเขิน วัชพืชปกคลุม น้ำไม่เพียงพอหน้าแล้ง"
-                    className="w-full p-3 rounded-xl border border-slate-200 text-sm focus:border-hydro-600 focus:outline-none"
-                  />
-                </div>
+                {/* Dynamic Epicollect5-compatible questions tailored to selected water type */}
+                <WaterTypeSurveyFields
+                  data={form}
+                  onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+                  onDimensionChange={updateDimension}
+                />
               </div>
             )}
 
@@ -1119,9 +1158,9 @@ export default function FieldPortal() {
                     onChange={(e) => setForm({ ...form, strategy: e.target.value })}
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs bg-white"
                   >
-                    {ctx.strategies.map((s) => (
+                    {ctx.strategies.map((s, idx) => (
                       <option key={s} value={s}>
-                        {shortStrategyName(s)}
+                        {s.startsWith("ยุทธศาสตร์ที่") ? s : `ยุทธศาสตร์ที่ ${idx + 1} ${s}`}
                       </option>
                     ))}
                   </select>

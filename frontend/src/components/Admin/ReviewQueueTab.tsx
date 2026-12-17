@@ -285,12 +285,69 @@ export default function ReviewQueueTab({
               {/* Payload Details */}
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 {Object.entries(selected.payload || {}).map(([k, v]) => {
-                  if (v === null || v === undefined || v === "") return null;
+                  if (
+                    v === null ||
+                    v === undefined ||
+                    v === "" ||
+                    (Array.isArray(v) && v.length === 0)
+                  ) {
+                    return null;
+                  }
+                  const LABELS: Record<string, string> = {
+                    waterName: "ชื่อแหล่งน้ำ",
+                    waterType: "ประเภทแหล่งน้ำ",
+                    subType: "ลักษณะย่อย",
+                    mooNo: "หมู่ที่",
+                    village: "ชื่อหมู่บ้าน",
+                    width: "ความกว้าง (ม.)",
+                    length: "ความยาว (ม.)",
+                    depth: "ความลึก (ม.)",
+                    volume: "ปริมาตรกักเก็บ (ลบ.ม.)",
+                    wellDiameterM: "เส้นผ่านศูนย์กลางบ่อ (ม.)",
+                    depthFromWaterM: "ความลึกจากผิวน้ำ (ม.)",
+                    pumpType: "ชนิดเครื่องสูบ",
+                    pumpHorsepower: "ขนาดเครื่องสูบ (แรงม้า)",
+                    boreholeDiameterInch: "ขนาดบ่อ (นิ้ว)",
+                    wellDepthM: "ความลึกบ่อ (ม.)",
+                    pumpingMonths: "เดือนที่ใช้สูบน้ำ",
+                    pumpingDaysPerMonth: "สูบน้ำเฉลี่ย (วัน/เดือน)",
+                    pumpingHoursPerDay: "สูบน้ำเฉลี่ย (ชม./วัน)",
+                    rawWaterOrigin: "แหล่งน้ำต้นทุน",
+                    tankCapacityM3: "ความจุหอถัง/ถังเก็บน้ำ (ลบ.ม.)",
+                    benefitHouseholds: "ครัวเรือนที่ได้รับประโยชน์",
+                    conditionStatus: "สภาพการใช้งาน",
+                    usage: "ลักษณะการใช้ประโยชน์",
+                    usageDesc: "อธิบายลักษณะการใช้ประโยชน์",
+                    problem: "สถานการณ์ปัญหาปัจจุบัน",
+                    category: "ประเภทปัญหา",
+                    desc: "รายละเอียดพื้นที่และปัญหา",
+                    affectedHouseholds: "ครัวเรือนที่ได้รับผลกระทบ",
+                    affectedAreaRai: "พื้นที่ได้รับผลกระทบ (ไร่)",
+                    occurrencePeriod: "ช่วงเวลาที่เกิดปัญหา",
+                    projectName: "ชื่อโครงการ",
+                    projectDetail: "รายละเอียดโครงการ",
+                    strategy: "ยุทธศาสตร์",
+                    budgetYear: "ปีงบประมาณ (พ.ศ.)",
+                    budgetAmount: "งบประมาณ (บาท)",
+                    expectedBenefit: "ประโยชน์ที่คาดว่าจะได้รับ",
+                    responsibleAgency: "หน่วยงานรับผิดชอบ",
+                    supportingAgency: "หน่วยงานสนับสนุน",
+                    villageNo: "หมู่ที่",
+                    villageName: "ชื่อหมู่บ้าน",
+                    waterSourceName: "แหล่งน้ำที่เกี่ยวข้อง",
+                  };
+                  const displayVal = Array.isArray(v)
+                    ? v.join(", ")
+                    : typeof v === "number"
+                      ? formatNumber(v)
+                      : String(v);
                   return (
                     <div key={k}>
-                      <div className="text-[10px] text-slate-400 uppercase">{k}</div>
+                      <div className="text-[10px] text-slate-500 font-medium">
+                        {LABELS[k] || k}
+                      </div>
                       <div className="font-semibold text-slate-800 break-words">
-                        {typeof v === "number" ? formatNumber(v) : String(v)}
+                        {displayVal}
                       </div>
                     </div>
                   );
