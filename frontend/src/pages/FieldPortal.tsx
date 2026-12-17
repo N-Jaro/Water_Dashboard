@@ -376,6 +376,7 @@ export default function FieldPortal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isLastStep) return;
     if (entityType === "WATER_SOURCE") {
       if (!form.waterName.trim()) {
         setWizardStep(0);
@@ -1620,8 +1621,12 @@ export default function FieldPortal() {
 
                   {!isLastStep ? (
                     <button
+                      key="wizard-next-btn"
                       type="button"
-                      onClick={goNextStep}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        goNextStep();
+                      }}
                       className="flex-1 h-12 rounded-xl bg-navy-900 hover:bg-hydro-700 active:scale-[0.99] text-white font-bold text-sm shadow-sm inline-flex items-center justify-center gap-1.5 transition"
                     >
                       <span>ถัดไป</span>
@@ -1629,6 +1634,7 @@ export default function FieldPortal() {
                     </button>
                   ) : (
                     <button
+                      key="wizard-submit-btn"
                       type="submit"
                       disabled={submitBusy || photoBusy}
                       className="flex-1 h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm shadow-md inline-flex items-center justify-center gap-2 transition disabled:opacity-50"
