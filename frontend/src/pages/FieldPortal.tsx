@@ -827,7 +827,7 @@ export default function FieldPortal() {
               active={tab === "submissions"}
               onClick={() => setTab("submissions")}
               icon={<ClipboardList className="w-4 h-4" />}
-              label="งานของฉัน"
+              label="งานทีมตำบล"
               badge={needsRevisionCount > 0 ? needsRevisionCount : undefined}
             />
             <TopTabBtn
@@ -1731,8 +1731,10 @@ export default function FieldPortal() {
                           <div className="font-bold text-sm text-navy-900 break-words">
                             {title}
                           </div>
-                          <div className="text-[11px] text-slate-400 mt-0.5">
-                            ส่งเมื่อ {new Date(sub.updatedAt).toLocaleString("th-TH")}
+                          <div className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span>ผู้ส่ง: <strong className="text-slate-600">{sub.submittedBy}</strong></span>
+                            <span>•</span>
+                            <span>{new Date(sub.updatedAt).toLocaleString("th-TH")}</span>
                           </div>
                         </div>
                       </div>
@@ -1934,7 +1936,7 @@ export default function FieldPortal() {
             active={tab === "submissions"}
             onClick={() => setTab("submissions")}
             icon={<ClipboardList className="w-5 h-5" />}
-            label="งานของฉัน"
+            label="งานทีมตำบล"
             badge={needsRevisionCount > 0 ? needsRevisionCount : undefined}
           />
           <BottomNavBtn
