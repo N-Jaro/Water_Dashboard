@@ -376,16 +376,40 @@ export default function FieldPortal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (entityType === "WATER_SOURCE" && !form.waterName.trim()) {
-      notify("err", "กรุณาระบุชื่อแหล่งน้ำ");
-      return;
+    if (entityType === "WATER_SOURCE") {
+      if (!form.waterName.trim()) {
+        setWizardStep(0);
+        notify("err", "กรุณาระบุชื่อแหล่งน้ำ");
+        return;
+      }
+      if (!form.waterType) {
+        setWizardStep(0);
+        notify("err", "กรุณาเลือกประเภทแหล่งน้ำ");
+        return;
+      }
+      if (!form.usage.trim()) {
+        setWizardStep(hasWaterSpecStep(form.waterType, form.subType) ? 2 : 1);
+        notify("err", "กรุณาเลือกลักษณะการใช้ประโยชน์");
+        return;
+      }
+      if (!form.problem.trim()) {
+        setWizardStep(hasWaterSpecStep(form.waterType, form.subType) ? 2 : 1);
+        notify("err", "กรุณาเลือกสถานการณ์ปัญหาปัจจุบันอย่างน้อย 1 ข้อ");
+        return;
+      }
     }
     if (entityType === "WATER_PROBLEM" && !form.desc.trim()) {
+      setWizardStep(0);
       notify("err", "กรุณาระบุรายละเอียดพื้นที่ประสบปัญหา");
       return;
     }
     if (entityType === "PROJECT" && !form.projectName.trim()) {
+      setWizardStep(0);
       notify("err", "กรุณาระบุชื่อโครงการ");
+      return;
+    }
+    if (lat == null || lng == null) {
+      notify("err", "กรุณาปักหมุดหรือจับพิกัดตำแหน่ง GPS ก่อนส่งข้อมูล");
       return;
     }
 
@@ -1528,9 +1552,22 @@ export default function FieldPortal() {
                   </p>
                 </div>
 
-                {/* GPS & Interactive Tambon Pin Picker */}
+                {/* GPS & Interactive Tambon Pin Picker (Required) */}
                 <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-card">
-                  <h2 className="text-sm font-bold text-navy-900">แนบพิกัดตำแหน่ง GPS</h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-navy-900">
+                      แนบพิกัดตำแหน่ง GPS <span className="text-rose-600">*</span>
+                    </h2>
+                    {lat != null && lng != null ? (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                        ✓ ระบุพิกัดแล้ว
+                      </span>
+                    ) : (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">
+                        จำเป็นต้องระบุพิกัด
+                      </span>
+                    )}
+                  </div>
                   <GpsPinPicker
                     lat={lat}
                     lng={lng}
